@@ -507,9 +507,26 @@ Security::updateDomainCtx(SSL_CTX* ctx, const Data& domain, const Data& certific
    }
 }
 
+// The name (an AOR or domain, possibly taken from a request) becomes part of a
+// file name in mPath, so it must not contain anything that could take that file
+// name into another directory
+static void
+checkPEMName(const Data& name)
+{
+   for (Data::size_type i = 0; i < name.size(); ++i)
+   {
+      if (name[i] == '/' || name[i] == '\\' || name[i] == '\0')
+      {
+         ErrLog(<< "Not using '" << name << "' as a PEM file name");
+         throw BaseSecurity::Exception("Invalid PEM file name", __FILE__,__LINE__);
+      }
+   }
+}
+
 void
 Security::onReadPEM(const Data& name, PEMType type, Data& buffer) const
 {
+   checkPEMName(name);
    Data filename = mPath + pemTypePrefixes(type) + name + PEM;
 
    InfoLog (<< "Reading PEM file " << filename << " for " << name);
@@ -520,6 +537,7 @@ Security::onReadPEM(const Data& name, PEMType type, Data& buffer) const
 void
 Security::onWritePEM(const Data& name, PEMType type, const Data& buffer) const
 {
+   checkPEMName(name);
    Data filename = mPath + pemTypePrefixes(type) + name + PEM;
    InfoLog (<< "Writing PEM file " << filename << " for " << name);
    ofstream str(filename.c_str(), ios::binary);
