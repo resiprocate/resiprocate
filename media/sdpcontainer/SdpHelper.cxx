@@ -1440,8 +1440,11 @@ void SdpHelper::parseCryptoParams(ParseBuffer& pb,
          {
             pb.skipChar();
             unsigned int exponent = pb.uInt32();  
-            srtpLifetime = base;
-            while(0 != --exponent) srtpLifetime *= base;
+            // The exponent is taken from the offer, so don't let it set the number of
+            // multiplications.  RFC 4568 only allows 2^n here and srtpLifetime has 32 bits, so
+            // 2^n is 0 from n = 32 on and 32 multiplications are as many as are needed.
+            srtpLifetime = 1;
+            for(unsigned int i = 0; i < exponent && i < 32; i++) srtpLifetime *= base;
             pb.skipToOneOf("|;", Symbols::SPACE);
             if(!pb.eof() && *pb.position() == '|')
             {
