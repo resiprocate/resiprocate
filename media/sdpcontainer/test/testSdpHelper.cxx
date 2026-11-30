@@ -48,6 +48,30 @@ parseDirection(const Data& txt, unsigned int mediaLineIndex = 0)
    return (*it)->getDirection();
 }
 
+// Parse an SDES offer whose only key parameter has the given lifetime ("2^20", ...)
+// and return the srtpLifetime SdpHelper took from it.
+static unsigned int
+parseCryptoLifetime(const char* lifetime)
+{
+   Data txt("v=0\r\n"
+            "o=test 1 1 IN IP4 10.0.0.1\r\n"
+            "s=-\r\n"
+            "c=IN IP4 10.0.0.1\r\n"
+            "t=0 0\r\n"
+            "m=audio 45894 RTP/SAVP 0\r\n");
+   txt += Data("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:d0RmdmcmVCspeEc3QGZiNWpVLFJhQX1cfHAwJSoj|") + lifetime + "\r\n";
+   HeaderFieldValue hfv(txt.data(), txt.size());
+   Mime type("application", "sdp");
+   SdpContents stackSdp(hfv, type);
+   std::unique_ptr<sdpcontainer::Sdp> sdp(SdpHelper::createSdpFromResipSdp(stackSdp));
+
+   assert(sdp->getMediaLines().size() == 1);
+   const sdpcontainer::SdpMediaLine& mediaLine = *sdp->getMediaLines().front();
+   assert(mediaLine.getCryptos().size() == 1);
+   assert(mediaLine.getCryptos().front().getCryptoKeyParams().size() == 1);
+   return mediaLine.getCryptos().front().getCryptoKeyParams().front().getSrtpLifetime();
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -829,6 +853,19 @@ main(int argc, char* argv[])
       assert(parseDirection(txt, 1) == sdpcontainer::SdpMediaLine::DIRECTION_TYPE_RECVONLY);
       // Third line states no direction of its own, so it inherits the session default.
       assert(parseDirection(txt, 2) == sdpcontainer::SdpMediaLine::DIRECTION_TYPE_SENDRECV);
+   }
+
+   // SRTP key lifetimes.  The n of a 2^n lifetime comes from the offer: 2^0 or a huge n
+   // must not cost one multiplication per unit of n (about 2^32 of them per a=crypto line).
+   {
+      CritLog(<< "Testing SRTP key lifetimes");
+
+      assert(parseCryptoLifetime("2^20") == 1048576);
+      assert(parseCryptoLifetime("2^31") == 2147483648u);
+      assert(parseCryptoLifetime("2^0") == 1);
+      // srtpLifetime has 32 bits, so 2^32 and above come out as 0
+      assert(parseCryptoLifetime("2^48") == 0);
+      assert(parseCryptoLifetime("2^4294967295") == 0);
    }
 
    CritLog(<< "SdpHelper Test Driver Finished - all tests passed");
