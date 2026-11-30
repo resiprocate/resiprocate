@@ -3248,6 +3248,9 @@ std::shared_ptr<resip::SipMessage>
 TestSipEndPoint::Reflect::go(std::shared_ptr<resip::SipMessage> msg)
 {
     std::shared_ptr<SipMessage> reflect(static_cast<SipMessage*>(msg->clone()));
+   // The copy is sent as a new request of ours, so its transaction id is the
+   // client one (the branch), not the server one of the request we received
+   reflect->setFromTU();
    if(mMethod!=UNKNOWN)
    {
       if(reflect->isRequest())
