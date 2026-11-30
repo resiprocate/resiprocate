@@ -1,6 +1,12 @@
 #ifndef ASYNC_UDP_SOCKET_BASE_HXX
 #define ASYNC_UDP_SOCKET_BASE_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <asio.hpp>
 #ifdef USE_SSL
 #include <asio/ssl.hpp>

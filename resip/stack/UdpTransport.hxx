@@ -1,6 +1,12 @@
 #if !defined(RESIP_UDPTRANSPORT_HXX)
 #define RESIP_UDPTRANSPORT_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <memory>
 #include "resip/stack/InternalTransport.hxx"
 #include "resip/stack/MsgHeaderScanner.hxx"

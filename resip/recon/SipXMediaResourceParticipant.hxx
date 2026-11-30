@@ -1,6 +1,12 @@
 #if !defined(SipXMediaResourceParticipant_hxx)
 #define SipXMediaResourceParticipant_hxx
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <resip/stack/Uri.hxx>
 #include <rutil/Data.hxx>
 

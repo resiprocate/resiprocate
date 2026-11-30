@@ -1,6 +1,12 @@
 #if !defined(Srtp2Helper_hxx)
 #define Srtp2Helper_hxx
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #if defined (USE_SRTP1)
 #include <srtp/srtp.h>
 #else  // using srtp2

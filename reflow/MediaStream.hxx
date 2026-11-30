@@ -1,8 +1,10 @@
 #if !defined(MediaStream_hxx)
 #define MediaStream_hxx
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
 #endif
 
 // !slg! At least for builds in Visual Studio on windows this include needs to be above ASIO includes since inlined shared_from_this has 

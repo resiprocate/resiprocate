@@ -2,8 +2,10 @@
 #ifndef __RADIUSServerAuthManager_h
 #define __RADIUSServerAuthManager_h
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
 #endif
 
 #ifdef USE_RADIUS_CLIENT

@@ -1,6 +1,12 @@
 #if !defined(RESIP_HEPAGENT_HXX)
 #define RESIP_HEPAGENT_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include "rutil/Data.hxx"
 #include "rutil/GenericIPAddress.hxx"
 #include "rutil/Socket.hxx"

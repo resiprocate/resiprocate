@@ -1,6 +1,12 @@
 #ifndef TURNALLOCATION_HXX
 #define TURNALLOCATION_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <map>
 #include <asio.hpp>
 #ifdef USE_SSL

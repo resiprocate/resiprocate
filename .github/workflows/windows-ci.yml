@@ -39,6 +39,16 @@ jobs:
           --config Debug
           --parallel
 
+      # Installs the build and compiles a small program against the installed
+      # headers alone, so headers or build options missing from the install
+      # (rutil/ResipBuildConfig.h) fail the job.  OpenSSL's headers come from
+      # the NuGet package the build downloaded.
+      - name: "Check installed headers"
+        run: |
+          cmake --install ${{ github.workspace }}/_build --config Debug --prefix ${{ runner.temp }}/resip-install
+          cmake -S build/install-check -B ${{ runner.temp }}/install-check "-DRESIP_PREFIX=${{ runner.temp }}/resip-install" "-DRESIP_REQUIRED_MACROS=USE_SSL;USE_DTLS;USE_IPV6;DEFAULT_BRIDGE_MAX_IN_OUTPUTS;RESIP_HAVE_SIPXTAPI" "-DRESIP_EXTRA_INCLUDE_DIRS=${{ github.workspace }}/_build/packages/openssl-native/include"
+          cmake --build ${{ runner.temp }}/install-check --config Debug
+
       # A failing test is run once more before failing the job, since CI
       # runners occasionally stall the whole process for seconds; a genuine
       # regression fails both runs.

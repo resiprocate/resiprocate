@@ -4,8 +4,8 @@
  * Expected to use it as `#include <resip/version.h>`.
  */
 
-#ifndef VERSION_H
-#define VERSION_H
+#ifndef RESIP_VERSION_H
+#define RESIP_VERSION_H
 
 /* The idea is borrowed from the OpenSSL library versioning,
  * except for the nibble status. It can be expanded in the future.
@@ -81,4 +81,4 @@
        RESIPROCATE_VERSION_PATCH >=                 \
       ((maj) << 16) + ((min) << 8) + patch )
 
-#endif /* VERSION_H */
+#endif /* RESIP_VERSION_H */

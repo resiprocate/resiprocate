@@ -1,6 +1,12 @@
 #if !defined(RETURN_CONFIG_HXX)
 #define RETURN_CONFIG_HXX 
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <cstdint>
 #include <map>
 #include <string>

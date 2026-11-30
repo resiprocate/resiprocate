@@ -1,6 +1,12 @@
 #ifndef TURNPERMISSION_HXX
 #define TURNPERMISSION_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <asio.hpp>
 #ifdef USE_SSL
 #include <asio/ssl.hpp>

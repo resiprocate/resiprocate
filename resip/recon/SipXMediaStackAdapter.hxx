@@ -1,6 +1,12 @@
 #if !defined(SipXMediaStackAdapter_hxx)
 #define SipXMediaStackAdapter_hxx
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include "BridgeMixer.hxx"
 
 #include <resip/stack/Uri.hxx>

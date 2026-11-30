@@ -79,6 +79,7 @@ CPackSourceConfig.cmake
 TestResult.xml
 CMakeSettings.json
 /version.h
+/generated/
 
 # Exclude all vcxproj and sln files that don't contain an underscore - ie: CMake gen'd files
 *.sln

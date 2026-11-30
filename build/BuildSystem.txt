@@ -29,6 +29,23 @@ It is desireable to create a config.h file on any platform (autotools
 configure creates it automatically) and use it to obtain
 values like PACKAGE_VERSION.
 
+config.h is private to the reSIProcate build and is not installed, so
+installed headers must not include it.  Build options that change what an
+installed header declares (USE_SSL, USE_IPV6, ...) go in the public
+rutil/ResipBuildConfig.h instead.  CMake generates it from
+rutil/ResipBuildConfig.h.cmake, installs it, and includes it from config.h.
+A header that tests one of those options includes it with:
+
+  #if defined(__has_include)
+  #  if __has_include("rutil/ResipBuildConfig.h")
+  #    include "rutil/ResipBuildConfig.h"
+  #  endif
+  #endif
+
+The __has_include check lets the checked-in Visual Studio projects, which
+set the options as compiler defines and do not generate the header, keep
+building.
+
 Some build variables
 --------------------
 

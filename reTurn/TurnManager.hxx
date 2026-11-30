@@ -1,6 +1,12 @@
 #ifndef TURNMANAGER_HXX
 #define TURNMANAGER_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <map>
 #include <set>
 #include <asio.hpp>

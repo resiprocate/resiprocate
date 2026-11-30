@@ -1,6 +1,12 @@
 #ifndef TURNASYNCSOCKET_HXX
 #define TURNASYNCSOCKET_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #if defined(BOOST_MSVC) && (BOOST_MSVC >= 1400) \
   && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0600) \
   && !defined(ASIO_ENABLE_CANCELIO)

@@ -155,6 +155,18 @@ jobs:
       - name: Build
         run: ./build/travis/build
 
+      # Installs the build and compiles a small program against the installed
+      # headers alone, so headers or build options missing from the install
+      # (rutil/ResipBuildConfig.h) fail the job.  The macro list matches the
+      # options build/travis/configure turns on.
+      - name: Check installed headers
+        run: |
+          cmake --install . --prefix "$RUNNER_TEMP/resip-install"
+          cmake -S build/install-check -B "$RUNNER_TEMP/install-check" \
+            -DRESIP_PREFIX="$RUNNER_TEMP/resip-install" \
+            -DRESIP_REQUIRED_MACROS="USE_SSL;USE_DTLS;USE_IPV6;USE_RADIUS_CLIENT;RESIP_HAVE_RADCLI;HAVE_EPOLL;HAVE_POLL;RESIP_ASSERT_SYSLOG;DEFAULT_BRIDGE_MAX_IN_OUTPUTS;RESIP_HAVE_SIPXTAPI;__pingtel_on_posix__;RESIP_HAVE_MYSQL;RESIP_HAVE_POSTGRESQL;RESIP_HAVE_MAXMIND_GEOIP"
+          cmake --build "$RUNNER_TEMP/install-check"
+
       # The plain clang-16 job already runs clang-tidy.
       - name: Analyse
         if: ${{ matrix.c-compiler == 'clang-16' && !matrix.sanitize }}

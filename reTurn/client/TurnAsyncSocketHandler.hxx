@@ -1,6 +1,12 @@
 #ifndef TURNASYNCSOCKETHANDLER_HXX
 #define TURNASYNCSOCKETHANDLER_HXX
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <rutil/compat.hxx>
 #include <asio.hpp>
 #ifdef USE_SSL

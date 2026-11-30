@@ -282,7 +282,8 @@ function(option_def)
 endfunction()
 
 function(set_def)
-   set(${ARGV0} TRUE)
+   # PARENT_SCOPE so the variable is also visible to configure_file()
+   set(${ARGV0} TRUE PARENT_SCOPE)
    add_definitions(-D${ARGV0})
 endfunction()
 
@@ -442,9 +443,15 @@ if(WITH_SSL)
          INTERFACE_INCLUDE_DIRECTORIES "${OPENSSL_ROOT_DIR}/include"
       )
 
-      install(IMPORTED_RUNTIME_ARTIFACTS OPENSSL_CRYPTO OPENSSL RUNTIME DESTINATION ${CMAKE_INSTALL_SBINDIR})
-      install(IMPORTED_RUNTIME_ARTIFACTS OPENSSL_CRYPTO OPENSSL RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-      install(IMPORTED_RUNTIME_ARTIFACTS OPENSSL_CRYPTO OPENSSL RUNTIME DESTINATION tfm)
+      # install(IMPORTED_RUNTIME_ARTIFACTS) cannot be used here: it treats the
+      # two-DLL IMPORTED_LOCATION of OPENSSL above as a single file name and
+      # fails, so the DLLs are listed explicitly.
+      set(_openssl_dlls
+         "${OPENSSL_ROOT_DIR}/runtimes/win-${WIN_ARCH}/native/libssl-3-${WIN_ARCH}.dll"
+         "${OPENSSL_ROOT_DIR}/runtimes/win-${WIN_ARCH}/native/libcrypto-3-${WIN_ARCH}.dll")
+      foreach(_openssl_dll_dest IN ITEMS ${CMAKE_INSTALL_SBINDIR} ${CMAKE_INSTALL_BINDIR} tfm)
+         install(FILES ${_openssl_dlls} DESTINATION ${_openssl_dll_dest})
+      endforeach()
    elseif(USE_NDKPORTS_HACKS)
       if(NOT ANDROID_ABI)
          message(FATAL_ERROR "ndkports hack requested but ANDROID_ABI not set")
@@ -1080,15 +1087,38 @@ if(WIN32)
    add_compile_definitions(_WIN32_WINNT=0x0601)
 endif()
 
-##############################
-### Generation of config.h ###
-##############################
-# TODO - Bring more values from autotools
+#########################################################
+### Generation of rutil/ResipBuildConfig.h and config.h ###
+#########################################################
+# rutil/ResipBuildConfig.h is public: it records the build options that
+# change what the installed headers declare, and is installed with them.
+# It is generated under generated/ rather than next to the sources so that
+# an in-source build does not leave it where the legacy Visual Studio
+# projects (which set their own defines) would find it.
+#
+# Informational feature macros, under RESIP_ names so they cannot clash
+# with an application's own USE_* settings.
+set(RESIP_HAVE_SIPXTAPI ${USE_SIPXTAPI})
+set(RESIP_HAVE_MYSQL ${USE_MYSQL})
+set(RESIP_HAVE_POSTGRESQL ${USE_POSTGRESQL})
+set(RESIP_HAVE_MAXMIND_GEOIP ${USE_MAXMIND_GEOIP})
+if(RESIP_HAVE_STRING_VIEW)
+   set(RESIP_HAVE_STRING_VIEW_01 1)
+else()
+   set(RESIP_HAVE_STRING_VIEW_01 0)
+endif()
+set(RESIP_GENERATED_INCLUDE_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/rutil/ResipBuildConfig.h.cmake
+               ${RESIP_GENERATED_INCLUDE_DIR}/rutil/ResipBuildConfig.h)
+include_directories(${RESIP_GENERATED_INCLUDE_DIR})
+install(FILES ${RESIP_GENERATED_INCLUDE_DIR}/rutil/ResipBuildConfig.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/rutil/)
+
+# config.h is private: build-only settings for compiling reSIProcate itself.
+# It includes rutil/ResipBuildConfig.h and is not installed.
 add_definitions(-DHAVE_CONFIG_H)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h)
 include_directories(${CMAKE_CURRENT_BINARY_DIR})
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/config.h
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/resip/)
 
 # Used to group targets together when CMake generates projects for IDEs
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)

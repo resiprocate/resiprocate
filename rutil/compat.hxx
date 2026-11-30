@@ -1,9 +1,13 @@
 #if !defined(RESIP_COMPAT_HXX)
 #define RESIP_COMPAT_HXX 
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#else
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
+#ifndef GPERF_SIZE_TYPE
 #define GPERF_SIZE_TYPE size_t
 #endif
 

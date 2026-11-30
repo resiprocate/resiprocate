@@ -1,6 +1,12 @@
 #if !defined(STUNMESSAGE_HXX)
 #define STUNMESSAGE_HXX 
 
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
+#endif
+
 #include <ostream>
 #include <rutil/compat.hxx>
 #include <rutil/Data.hxx>

@@ -1,8 +1,10 @@
 #if !defined(RESIP_OPENSSLINIT_HXX)
 #define RESIP_OPENSSLINIT_HXX 
 
-#if defined(HAVE_CONFIG_H)
-  #include "config.h"
+#if defined(__has_include)
+#  if __has_include("rutil/ResipBuildConfig.h")
+#    include "rutil/ResipBuildConfig.h"
+#  endif
 #endif
 
 // This will not be built or installed if USE_SSL is not defined; if you are
