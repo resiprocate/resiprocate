@@ -3,7 +3,6 @@
 #include "resip/dum/InMemoryRegistrationDatabase.hxx"
 #include "rutil/Timer.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

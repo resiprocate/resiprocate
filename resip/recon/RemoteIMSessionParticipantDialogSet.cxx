@@ -18,8 +18,6 @@
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
 
-#include <rutil/WinLeakCheck.hxx>
-
 #include <utility>
 
 using namespace recon;

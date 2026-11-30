@@ -27,7 +27,6 @@
 #include <rutil/Random.hxx>
 #include <rutil/Logger.hxx>
 #include <rutil/DnsUtil.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #ifdef BOOST_ASIO_HAS_STD_CHRONO
 using namespace std::chrono;
@@ -69,10 +68,6 @@ class TurnLoadGenConfig : public ConfigParse
 
 int main(int argc, char* argv[])
 {
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   resip::FindMemoryLeaks fml;
-#endif
-
    // Parse command line and configuration file
    TurnLoadGenConfig config;
    Data defaultConfigFilename("turnloadgenclient.config");

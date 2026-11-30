@@ -19,7 +19,6 @@ set(INCLUDES
    ParseBuffer.hxx
    Log.hxx
    ThreadIf.hxx
-   WinLeakCheck.hxx
    Random.hxx
    AsyncProcessHandler.hxx
    RADIUSDigestAuthenticator.hxx

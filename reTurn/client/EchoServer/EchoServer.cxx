@@ -10,7 +10,6 @@
 #include <rutil/Time.hxx>
 #include <rutil/Logger.hxx>
 #include <rutil/DnsUtil.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace reTurn;
 using namespace std;
@@ -36,10 +35,6 @@ class EchoServerConfig : public ConfigParse
 
 int main(int argc, char* argv[])
 {
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   resip::FindMemoryLeaks fml;
-#endif
-
    // Parse command line and configuration file
    EchoServerConfig config;
    Data defaultConfigFilename("echoserver.config");

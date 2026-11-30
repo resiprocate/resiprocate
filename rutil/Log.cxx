@@ -22,7 +22,6 @@
 #include "rutil/ThreadIf.hxx"
 #include "rutil/Subsystem.hxx"
 #include "rutil/SysLogStream.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #ifdef USE_FMT
 #include <fmt/format.h>

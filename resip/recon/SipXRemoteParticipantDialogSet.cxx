@@ -35,7 +35,6 @@
 #include <resip/dum/ServerInviteSession.hxx>
 
 //#define DISABLE_FLOWMANAGER_IF_NO_NAT_TRAVERSAL
-#include <rutil/WinLeakCheck.hxx>
 
 #include <utility>
 

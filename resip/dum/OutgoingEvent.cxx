@@ -1,5 +1,4 @@
 #include "resip/dum/OutgoingEvent.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

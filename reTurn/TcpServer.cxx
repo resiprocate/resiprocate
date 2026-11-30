@@ -1,6 +1,5 @@
 #include "TcpServer.hxx"
 #include <functional>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

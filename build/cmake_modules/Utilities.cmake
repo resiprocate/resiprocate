@@ -30,7 +30,7 @@ function(add_fuzzing_executable target)
       target_link_libraries(${target} PRIVATE $ENV{LIB_FUZZING_ENGINE})
    else()
       # emulate libfuzzer entry point
-      target_sources(${target} PRIVATE ${_fuzz_dir}/main.cpp)
+      target_sources(${target} PRIVATE ${_fuzz_dir}/main.cxx)
 
       if(BUILD_TESTING)
          # Replay build/oss-fuzz/<target>-seeds in strict mode: every seed

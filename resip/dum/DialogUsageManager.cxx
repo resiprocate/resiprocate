@@ -67,7 +67,6 @@
 #include "rutil/Random.hxx"
 #include "rutil/Mutex.hxx"
 #include "rutil/Timer.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #ifdef USE_SSL
 #include "resip/stack/ssl/Security.hxx"

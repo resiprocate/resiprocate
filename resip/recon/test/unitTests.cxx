@@ -10,7 +10,6 @@
 #include "rutil/Log.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/DnsUtil.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 //#define RECON_LOCAL_HW_TESTS
 
@@ -792,11 +791,6 @@ main (int argc, char** argv)
    }
 #endif
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   //resip::FindMemoryLeaks fml;  // TODO !slg! This seems to causing some kind of infinite loop in at least VS2019 x64 bit builds - commenting out for now
-   {
-#endif
-
    if ( signal( SIGINT, signalHandler ) == SIG_ERR )
    {
       cerr << "Couldn't install signal handler for SIGINT" << endl;
@@ -829,10 +823,6 @@ main (int argc, char** argv)
 
    InfoLog(<< "unitTests is shutdown.");
    //sleepSeconds(10);
-
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   }  // End FML scope
-#endif
 
 }
 

@@ -13,7 +13,6 @@
 #include "rutil/DnsUtil.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Socket.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "rutil/compat.hxx"
 #include "rutil/stun/Stun.hxx"
 

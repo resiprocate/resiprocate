@@ -1,7 +1,6 @@
 #include "resip/dum/InMemorySyncRegDb.hxx"
 #include "rutil/Timer.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

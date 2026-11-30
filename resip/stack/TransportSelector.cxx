@@ -36,7 +36,6 @@
 #include "rutil/Logger.hxx"
 #include "rutil/Socket.hxx"
 #include "rutil/FdPoll.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "rutil/dns/DnsStub.hxx"
 #ifdef USE_NETNS
 #   include "rutil/NetNs.hxx"

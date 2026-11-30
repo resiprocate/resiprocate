@@ -4,7 +4,6 @@
 
 #include "AppSubsystem.hxx"
 #include "AddressTranslator.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM AppSubsystem::GATEWAY
 

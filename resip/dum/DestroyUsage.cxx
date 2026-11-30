@@ -3,7 +3,6 @@
 #include "resip/dum/BaseUsage.hxx"
 #include "resip/dum/DialogSet.hxx"
 #include "resip/dum/Dialog.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "rutil/ResipAssert.h"
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::DUM

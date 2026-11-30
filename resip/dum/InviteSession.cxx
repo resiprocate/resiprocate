@@ -22,7 +22,6 @@
 #include "rutil/Timer.hxx"
 #include "rutil/Random.hxx"
 #include "rutil/compat.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

@@ -9,7 +9,6 @@
 #include "rutil/Logger.hxx"
 #include "resip/stack/OctetContents.hxx"
 #include "rutil/DigestStream.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

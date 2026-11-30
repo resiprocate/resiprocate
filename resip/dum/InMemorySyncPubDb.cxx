@@ -2,7 +2,6 @@
 #include "rutil/compat.hxx"
 #include "rutil/Timer.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

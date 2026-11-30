@@ -18,7 +18,6 @@
 #include "ReTurnConfig.hxx"
 #include "RequestHandler.hxx"
 #include "TurnManager.hxx"
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
@@ -56,10 +55,6 @@ int main(int argc, char* argv[])
 int
 reTurn::ReTurnServerProcess::main(int argc, char* argv[])
 {
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   resip::FindMemoryLeaks fml;
-#endif
-
    resip::Data defaultConfig("reTurnServer.config");
    reTurn::ReTurnConfig reTurnConfig;
    try

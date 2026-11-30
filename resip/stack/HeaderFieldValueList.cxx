@@ -9,7 +9,6 @@
 #include "resip/stack/HeaderFieldValueList.hxx"
 #include "resip/stack/ParserContainerBase.hxx"
 #include "resip/stack/Embedded.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

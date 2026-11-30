@@ -618,7 +618,6 @@
     <ClInclude Include="vmd5.hxx" />
     <ClInclude Include="vthread.hxx" />
     <ClInclude Include="WinCompat.hxx" />
-    <ClInclude Include="WinLeakCheck.hxx" />
     <ClInclude Include="XMLCursor.hxx" />
   </ItemGroup>
   <ItemGroup>

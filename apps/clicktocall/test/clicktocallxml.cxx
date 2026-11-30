@@ -3,7 +3,6 @@
 #include <rutil/DnsUtil.hxx>
 #include <rutil/BaseException.hxx>
 #include <rutil/XMLCursor.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace resip;
 using namespace std;

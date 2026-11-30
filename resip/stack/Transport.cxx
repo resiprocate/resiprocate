@@ -20,7 +20,6 @@
 #include "resip/stack/TransportFailure.hxx"
 #include "resip/stack/Helper.hxx"
 #include "resip/stack/SendData.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

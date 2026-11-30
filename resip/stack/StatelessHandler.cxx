@@ -30,7 +30,6 @@
 #include "resip/stack/StatelessHandler.hxx"
 #include "resip/stack/TransactionController.hxx"
 #include "resip/stack/TransportFailure.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 

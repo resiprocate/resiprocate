@@ -18,8 +18,6 @@
 #include "resip/stack/SipMessage.hxx"
 #include "rutil/Logger.hxx"
 
-#include "rutil/WinLeakCheck.hxx"
-
 #define RESIPROCATE_SUBSYSTEM Subsystem::REPRO
 
 using namespace resip;

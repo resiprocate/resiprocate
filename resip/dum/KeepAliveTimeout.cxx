@@ -3,7 +3,6 @@
 #include "resip/dum/KeepAliveTimeout.hxx"
 #include "resip/stack/Message.hxx"
 #include "rutil/DataStream.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

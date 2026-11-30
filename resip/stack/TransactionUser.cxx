@@ -2,7 +2,6 @@
 #include "resip/stack/TransactionUser.hxx"
 #include "resip/stack/MessageFilterRule.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

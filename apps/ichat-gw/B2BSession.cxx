@@ -11,7 +11,6 @@
 #include <rutil/DnsUtil.hxx>
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace gateway;
 using namespace resip;

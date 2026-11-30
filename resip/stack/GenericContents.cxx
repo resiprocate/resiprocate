@@ -3,7 +3,6 @@
 #endif
 
 #include "resip/stack/GenericContents.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

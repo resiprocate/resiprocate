@@ -14,7 +14,6 @@
 #endif
 
 #include "rutil/Socket.hxx"  // for ntohl under windows
-#include "rutil/WinLeakCheck.hxx"
 
 #if defined(USE_SSL)
 #include "rutil/ssl/SHA1Stream.hxx"

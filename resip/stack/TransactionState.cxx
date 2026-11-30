@@ -41,7 +41,6 @@
 #include "rutil/Logger.hxx"
 #include "rutil/Socket.hxx"
 #include "rutil/Random.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

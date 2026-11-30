@@ -9,8 +9,6 @@
 #include "rutil/Log.hxx"
 #include "rutil/Logger.hxx"
 
-#include "rutil/WinLeakCheck.hxx"
-
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
 
 using namespace repro;
@@ -88,10 +86,6 @@ main(int argc, char** argv)
    // Initialize network
    initNetwork();
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   { FindMemoryLeaks fml;
-#endif
-
    ReproRunner repro;
    if(!repro.run(argc, argv))
    {
@@ -103,9 +97,6 @@ main(int argc, char** argv)
 
    repro.shutdown();
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   }
-#endif
    return 0;
 }
 

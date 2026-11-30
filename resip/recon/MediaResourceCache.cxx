@@ -3,7 +3,6 @@
 
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace recon;
 using namespace resip;

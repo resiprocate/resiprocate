@@ -22,7 +22,6 @@
 #include "RemoteIMPagerParticipant.hxx"
 #include "RemoteIMSessionParticipant.hxx"
 #include "RemoteIMSessionParticipantDialogSet.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 #if defined(WIN32) && !defined(__GNUC__)
 #pragma warning( disable : 4355 )

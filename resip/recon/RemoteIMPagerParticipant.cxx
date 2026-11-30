@@ -16,8 +16,6 @@
 #include <resip/dum/ServerPagerMessage.hxx>
 #include <resip/dum/ClientPagerMessage.hxx>
 
-#include <rutil/WinLeakCheck.hxx>
-
 #include <utility>
 
 using namespace recon;

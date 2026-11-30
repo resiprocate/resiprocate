@@ -10,7 +10,6 @@
 #include "rutil/Data.hxx"
 #include "rutil/Logger.hxx"
 #include "repro/ProxyConfig.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
 

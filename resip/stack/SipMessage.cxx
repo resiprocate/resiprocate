@@ -17,7 +17,6 @@
 #include "rutil/Random.hxx"
 #include "rutil/ParseBuffer.hxx"
 #include "resip/stack/MsgHeaderScanner.hxx"
-//#include "rutil/WinLeakCheck.hxx"  // not compatible with placement new used below
 #include <utility>
 
 using namespace resip;

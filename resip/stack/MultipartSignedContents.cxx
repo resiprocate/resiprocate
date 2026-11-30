@@ -7,7 +7,6 @@
 #include "rutil/Logger.hxx"
 //#include "resip/stack/EncodingContext.hxx"
 #include "rutil/Random.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

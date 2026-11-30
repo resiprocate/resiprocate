@@ -27,7 +27,6 @@
 #include "rutil/DnsUtil.hxx"
 #include "rutil/Logger.hxx"
 #include "resip/stack/SipStack.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

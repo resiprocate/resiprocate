@@ -12,7 +12,6 @@
 #include "rutil/Logger.hxx"
 #include "rutil/Timer.hxx"
 #include "rutil/TransportType.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::DUM
 

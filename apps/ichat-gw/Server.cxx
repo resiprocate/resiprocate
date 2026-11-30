@@ -28,7 +28,6 @@
 #include <resip/dum/ClientSubscription.hxx>
 #include <resip/dum/ClientRegistration.hxx>
 #include <resip/dum/AppDialogSetFactory.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #include <utility>
 

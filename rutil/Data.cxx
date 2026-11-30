@@ -18,7 +18,6 @@
 #include "rutil/ParseBuffer.hxx"
 #include "rutil/vmd5.hxx"
 #include "rutil/Coders.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #ifdef WIN32
 #include "Winsock2.h"

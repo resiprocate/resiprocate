@@ -15,7 +15,6 @@
 #include "rutil/Random.hxx"
 #include "rutil/ParseBuffer.hxx"
 #include "rutil/TransportType.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

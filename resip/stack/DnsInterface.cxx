@@ -25,7 +25,6 @@
 #include "resip/stack/DnsResult.hxx"
 
 //#include "rutil/dns/ExternalDnsFactory.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 using namespace resip;

@@ -8,7 +8,6 @@
 #include "resip/stack/Symbols.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/ParseBuffer.hxx"
-//#include "rutil/WinLeakCheck.hxx"  // not compatible with placement new used below
 
 namespace resip
 {

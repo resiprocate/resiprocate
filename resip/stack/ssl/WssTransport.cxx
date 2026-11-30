@@ -11,7 +11,6 @@
 #include "resip/stack/ssl/WssTransport.hxx"
 #include "resip/stack/ssl/WssConnection.hxx"
 #include "resip/stack/ssl/Security.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

@@ -9,7 +9,6 @@
 #include <rutil/DnsUtil.hxx>
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <resip/stack/Tuple.hxx>
 
 using namespace resip;

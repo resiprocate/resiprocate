@@ -11,7 +11,6 @@
 #include "rutil/XMLCursor.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Inserter.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

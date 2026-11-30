@@ -18,7 +18,6 @@
 
 #include "rutil/Logger.hxx"
 #include "rutil/DnsUtil.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "rutil/FdPoll.hxx"
 #include "rutil/TransportType.hxx"
 

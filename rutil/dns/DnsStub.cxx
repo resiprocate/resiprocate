@@ -29,7 +29,6 @@
 #include "rutil/dns/ExternalDns.hxx"
 #include "rutil/dns/ExternalDnsFactory.hxx"
 #include "rutil/dns/QueryTypes.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

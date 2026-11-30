@@ -2,7 +2,6 @@
 #include "resip/dum/AppDialog.hxx"
 #include "resip/dum/DialogUsageManager.hxx"
 #include "resip/dum/MasterProfile.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

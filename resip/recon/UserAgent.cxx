@@ -39,7 +39,6 @@
 #include <resip/stack/ssl/Security.hxx>
 #endif
 #endif
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Random.hxx>
 
 #include <utility>

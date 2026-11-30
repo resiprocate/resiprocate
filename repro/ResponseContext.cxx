@@ -19,7 +19,6 @@
 #include "repro/RRDecorator.hxx"
 #include "repro/Ack200DoneMessage.hxx"
 #include "rutil/TransportType.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
 

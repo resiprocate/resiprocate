@@ -8,7 +8,6 @@
 #include <rutil/DnsUtil.hxx>
 #include <rutil/BaseException.hxx>
 #include <resip/stack/NameAddr.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace gateway;
 using namespace resip;
@@ -34,10 +33,6 @@ main (int argc, char** argv)
       cerr << "Couldn't install signal handler for SIGPIPE" << endl;
       exit(-1);
    }
-#else
-#if defined(_DEBUG) && defined(LEAK_CHECK)
-   resip::FindMemoryLeaks fml;
-#endif
 #endif
 
    if ( signal( SIGINT, signalHandler ) == SIG_ERR )

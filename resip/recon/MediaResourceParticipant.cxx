@@ -8,7 +8,6 @@
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
 #include <resip/stack/ExtensionParameter.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #include "ConversationManagerCmds.hxx"
 #include "RemoteParticipant.hxx"

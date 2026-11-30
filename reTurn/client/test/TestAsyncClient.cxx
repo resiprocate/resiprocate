@@ -23,7 +23,6 @@
 #include "../TurnAsyncSocketHandler.hxx"
 #include <rutil/Logger.hxx>
 #include <rutil/DnsUtil.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace reTurn;
 using namespace std;
@@ -259,9 +258,6 @@ private:
 
 int main(int argc, char* argv[])
 {
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK)
-  resip::FindMemoryLeaks fml;
-#endif
   //resip::Log::initialize(resip::Log::Cout, resip::Log::Stack, argv[0]);
 
   try

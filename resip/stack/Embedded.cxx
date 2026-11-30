@@ -9,7 +9,6 @@
 #include "resip/stack/Embedded.hxx"
 #include "rutil/Data.hxx"
 #include "resip/stack/Symbols.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

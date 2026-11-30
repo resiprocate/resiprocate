@@ -12,7 +12,6 @@
 
 #include "AppSubsystem.hxx"
 #include "MediaRelayPort.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace gateway;
 using namespace resip;

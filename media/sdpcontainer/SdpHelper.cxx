@@ -11,7 +11,6 @@
 
 #include <rutil/ParseBuffer.hxx>
 #include <rutil/ParseException.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace resip;
 using namespace sdpcontainer;

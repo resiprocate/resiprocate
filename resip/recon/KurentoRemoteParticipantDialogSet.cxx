@@ -26,8 +26,6 @@
 #include <resip/dum/DialogUsageManager.hxx>
 #include <resip/dum/ServerInviteSession.hxx>
 
-#include <rutil/WinLeakCheck.hxx>
-
 #include <utility>
 
 using namespace recon;

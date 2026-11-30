@@ -43,7 +43,6 @@
 #include "rutil/dns/DnsSrvRecord.hxx"
 #include "rutil/dns/DnsCnameRecord.hxx"
 #include "rutil/dns/RRCache.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 //#define VERBOSE_DNS_STACK_LOGS 1
 

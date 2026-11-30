@@ -5,7 +5,6 @@
 #include "resip/dum/DialogUsageManager.hxx"
 #include "resip/dum/DialogSet.hxx"
 #include "resip/dum/AppDialogSet.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::DUM
 

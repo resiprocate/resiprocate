@@ -1,6 +1,5 @@
 #include "ChannelManager.hxx"
 #include <rutil/Random.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

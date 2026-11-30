@@ -8,7 +8,6 @@
 #include <resip/stack/NameAddr.hxx>
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace repro;
 using namespace resip;

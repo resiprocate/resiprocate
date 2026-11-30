@@ -600,7 +600,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="reprocmd.cpp" />
+    <ClCompile Include="reprocmd.cxx" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\rutil\rutil_16_0.vcxproj">

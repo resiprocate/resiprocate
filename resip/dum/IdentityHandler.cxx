@@ -9,7 +9,6 @@
 #include "resip/dum/HttpProvider.hxx"
 #include "resip/dum/HttpGetMessage.hxx"
 #include "resip/dum/DialogUsageManager.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #ifdef USE_SSL
 #include "resip/stack/ssl/Security.hxx"

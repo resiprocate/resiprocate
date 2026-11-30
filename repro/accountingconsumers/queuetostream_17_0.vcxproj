@@ -558,7 +558,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="queuetostream.cpp" />
+    <ClCompile Include="queuetostream.cxx" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\contrib\db\build_windows\db_static_17_0.vcxproj">

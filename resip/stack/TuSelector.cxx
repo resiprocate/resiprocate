@@ -10,7 +10,6 @@
 #include "rutil/TimeLimitFifo.hxx"
 #include "rutil/AsyncProcessHandler.hxx"
 #include "rutil/Lock.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "rutil/Logger.hxx"
 #define RESIPROCATE_SUBSYSTEM Subsystem::TRANSACTION
 

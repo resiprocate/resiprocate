@@ -8,7 +8,6 @@
 #include <resip/dum/UserAuthInfo.hxx>
 #include <resip/dum/UserProfile.hxx>
 #include <rutil/DigestStream.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::RECON
 

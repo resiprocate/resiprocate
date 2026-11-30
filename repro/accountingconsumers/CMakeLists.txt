@@ -1,6 +1,6 @@
 
 add_executable(queuetostream
-   queuetostream.cpp
+   queuetostream.cxx
 )
 
 target_include_directories(queuetostream PUBLIC repro)

@@ -1,7 +1,6 @@
 #include "UdpServer.hxx"
 #include "StunMessage.hxx"
 #include <functional>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

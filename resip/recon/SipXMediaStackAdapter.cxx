@@ -35,7 +35,6 @@
 #include "SipXMediaResourceParticipant.hxx"
 #include "SipXRemoteParticipant.hxx"
 #include "Conversation.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 #if defined(WIN32) && !defined(__GNUC__)
 #pragma warning( disable : 4355 )

@@ -30,7 +30,6 @@
 #include "rutil/Log.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Random.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "media/gstreamer/GStreamerUtils.hxx"
 #include "media/gstreamer/GstRtpManager.hxx"
 #include "media/gstreamer/GstRtpSession.hxx"
@@ -740,10 +739,6 @@ class EchoTestServer : public resip::ServerProcess
          gst_debug_add_log_function(gst2resip_log_function, nullptr, nullptr);
          Gst::init(_argc, __argv);
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-         FindMemoryLeaks fml;
-         {
-#endif
          bool doReg = echoTestConfig.getConfigBool("Register", false);
          Data uasPasswd;
          int uasUdpPort = echoTestConfig.getConfigInt("UDPPort", 12010);
@@ -836,9 +831,6 @@ class EchoTestServer : public resip::ServerProcess
 
          // FIXME: shutdown the DUM and SipStack
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK)
-         } // FindMemoryLeaks fml
-#endif
          return 0;
       }
 

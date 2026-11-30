@@ -17,7 +17,6 @@
 #include "rutil/ResipAssert.h"
 
 #include "rutil/Logger.hxx"
-//#include "rutil/WinLeakCheck.hxx"  // not compatible with placement new used below
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::SIP
 

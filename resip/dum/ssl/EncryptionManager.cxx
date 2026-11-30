@@ -32,7 +32,6 @@
 #include "resip/dum/DumHelper.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/ParseBuffer.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

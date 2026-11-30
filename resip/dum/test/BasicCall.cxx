@@ -20,7 +20,6 @@
 #include "rutil/Log.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Random.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <sstream>
 #include <time.h>
@@ -558,10 +557,6 @@ main (int argc, char** argv)
    Log::initialize(Log::Cout, resip::Log::Info, argv[0]);
    //Log::initialize(Log::Cout, resip::Log::Debug, argv[0]);
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   FindMemoryLeaks fml;
-   {
-#endif
    bool doReg = false;
    NameAddr uacAor;
    NameAddr uasAor;
@@ -760,9 +755,6 @@ main (int argc, char** argv)
    delete dumUas;
 
    cout << "!!!!!!!!!!!!!!!!!! Successful !!!!!!!!!! " << endl;
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   }
-#endif
 
 }
 

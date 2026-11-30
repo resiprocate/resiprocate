@@ -18,7 +18,6 @@
 #include <rutil/Log.hxx>
 #include <rutil/Logger.hxx>
 #include <rutil/Random.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #include <sstream>
 #include <time.h>

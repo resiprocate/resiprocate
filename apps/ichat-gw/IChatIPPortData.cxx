@@ -7,7 +7,6 @@
 
 #include "AppSubsystem.hxx"
 #include "IChatIPPortData.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 #define RESIPROCATE_SUBSYSTEM AppSubsystem::GATEWAY
 

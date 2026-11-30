@@ -1,6 +1,6 @@
 
 add_executable(reprocmd
-   reprocmd.cpp
+   reprocmd.cxx
 )
 
 set_target_properties(reprocmd PROPERTIES FOLDER repro/tools)

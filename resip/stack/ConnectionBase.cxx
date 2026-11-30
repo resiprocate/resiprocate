@@ -14,7 +14,6 @@
 #include "resip/stack/WsCookieContext.hxx"
 #include "resip/stack/WsCookieContextFactory.hxx"
 #include "resip/stack/Symbols.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "rutil/Sha1.hxx"
 
 #ifdef USE_SSL

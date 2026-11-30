@@ -25,7 +25,6 @@
 #include "DtmfEvent.hxx"
 #include "GstRemoteParticipant.hxx"
 #include "Conversation.hxx"
-#include <rutil/WinLeakCheck.hxx>
 #include <media/gstreamer/GStreamerUtils.hxx>
 
 #include "cajun/json/elements.h"

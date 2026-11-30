@@ -5,7 +5,6 @@
 #include "resip/stack/UnknownParameter.hxx"
 #include "rutil/ParseBuffer.hxx"
 #include "resip/stack/Symbols.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

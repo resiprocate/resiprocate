@@ -7,7 +7,6 @@
 #include "TlsServer.hxx"
 #include <functional>
 #include <rutil/Data.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

@@ -13,8 +13,6 @@
 #include "resip/stack/SipStack.hxx"
 #include "rutil/Logger.hxx"
 
-#include "rutil/WinLeakCheck.hxx"
-
 #include <utility>
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO

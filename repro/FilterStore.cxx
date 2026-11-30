@@ -7,7 +7,6 @@
 #include "resip/stack/ExtensionHeader.hxx"
 
 #include "repro/FilterStore.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 using namespace resip;

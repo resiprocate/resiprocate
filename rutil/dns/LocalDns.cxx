@@ -1,7 +1,6 @@
 #include <fstream>
 
 #include "rutil/dns/LocalDns.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include "ares.h"
 #include "ares_dns.h"

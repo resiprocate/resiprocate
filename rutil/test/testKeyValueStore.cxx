@@ -1,7 +1,6 @@
 #include <iostream>
 #include "rutil/Log.hxx"
 #include "rutil/KeyValueStore.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #ifndef WIN32
 #include <unistd.h>
@@ -133,10 +132,6 @@ int
 main()
 {
    Log::initialize(Log::Cout, Log::Debug, Data::Empty);
-   
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   FindMemoryLeaks fml;
-#endif
 
    {
       cerr << "!! Test initialization" << endl;

@@ -6,7 +6,6 @@
 #include "resip/dum/UserAuthInfo.hxx"
 #include "repro/stateAgents/PresenceSubscriptionHandler.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
 

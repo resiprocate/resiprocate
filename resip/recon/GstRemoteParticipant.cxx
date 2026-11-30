@@ -27,7 +27,6 @@
 #include <resip/dum/ServerOutOfDialogReq.hxx>
 #include <resip/dum/ServerSubscription.hxx>
 
-#include <rutil/WinLeakCheck.hxx>
 #include <media/gstreamer/GStreamerUtils.hxx>
 #include <media/gstreamer/GstRtpManager.hxx>
 

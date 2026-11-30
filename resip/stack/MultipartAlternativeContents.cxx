@@ -4,7 +4,6 @@
 
 #include "resip/stack/MultipartAlternativeContents.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 

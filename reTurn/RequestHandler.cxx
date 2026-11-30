@@ -22,7 +22,6 @@
 #include <rutil/Random.hxx>
 #include <rutil/Timer.hxx>
 #include <rutil/ParseBuffer.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

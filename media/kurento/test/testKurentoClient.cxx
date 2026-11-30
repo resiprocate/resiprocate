@@ -4,8 +4,6 @@
 #include "rutil/Subsystem.hxx"
 #include "rutil/Time.hxx"
 
-#include "rutil/WinLeakCheck.hxx"
-
 #include "media/kurento/KurentoConnection.hxx"
 #include "media/kurento/KurentoManager.hxx"
 #include "media/kurento/KurentoSubsystem.hxx"
@@ -54,10 +52,6 @@ class MyKurentoObserver : public KurentoConnectionObserver
 int
 main(int argc, char* argv[])
 {
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK)
-   FindMemoryLeaks fml;
-#endif
-
    Log::initialize(Log::Cout, Log::Stack, argv[0]);
 
    KurentoManager mKurentoManager(KURENTO_TIMEOUT, KURENTO_RETRY_INTERVAL);

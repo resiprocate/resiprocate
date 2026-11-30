@@ -13,7 +13,6 @@
 #include "rutil/Random.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/compat.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

@@ -16,7 +16,6 @@
 
 #include "repro/XmlRpcServerBase.hxx"
 #include "repro/XmlRpcConnection.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace repro;
 using namespace resip;

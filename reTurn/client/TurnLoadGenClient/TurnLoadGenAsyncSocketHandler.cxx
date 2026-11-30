@@ -9,7 +9,6 @@
 #include "TurnLoadGenAsyncSocketHandler.hxx"
 #include "../TurnSocket.hxx"
 #include <rutil/Logger.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #ifdef BOOST_ASIO_HAS_STD_CHRONO
 using namespace std::chrono;

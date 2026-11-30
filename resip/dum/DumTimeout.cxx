@@ -1,6 +1,5 @@
 #include "rutil/ResipAssert.h"
 #include "DumTimeout.hxx"
-#include "rutil/WinLeakCheck.hxx"
 #include "resip/dum/BaseUsage.hxx"
 
 using namespace resip;

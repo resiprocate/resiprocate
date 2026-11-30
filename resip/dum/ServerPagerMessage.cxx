@@ -6,7 +6,6 @@
 #include "resip/dum/Dialog.hxx"
 #include "resip/dum/PagerMessageHandler.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

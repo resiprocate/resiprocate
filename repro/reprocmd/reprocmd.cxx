@@ -1,7 +1,6 @@
 #include <rutil/DnsUtil.hxx>
 #include <rutil/BaseException.hxx>
 #include <rutil/XMLCursor.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <repro/RegSyncServer.hxx>
 
 using namespace resip;

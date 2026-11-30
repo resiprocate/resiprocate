@@ -14,7 +14,6 @@
 #endif
 
 #include "rutil/dns/ExternalDnsFactory.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 using namespace resip;

@@ -33,8 +33,6 @@
 #include "reflow/dtls_wrapper/DtlsSocket.hxx"
 #endif
 
-#include <rutil/WinLeakCheck.hxx>
-
 #include <utility>
 
 using namespace recon;

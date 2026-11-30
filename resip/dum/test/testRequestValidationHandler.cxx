@@ -20,7 +20,6 @@
 #include "rutil/Log.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Random.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <sstream>
 #include <time.h>
@@ -362,9 +361,6 @@ main (int argc, char** argv)
    delete hfv;
 
    cout << "!!!!!!!!!!!!!!!!!! Successful !!!!!!!!!! " << endl;
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   }
-#endif
 
 }
 

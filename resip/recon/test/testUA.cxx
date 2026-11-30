@@ -54,7 +54,6 @@ int _kbhit() {
 #include <rutil/DnsUtil.hxx>
 #include <rutil/BaseException.hxx>
 #include <rutil/Time.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #include <resip/recon/LocalParticipant.hxx>
 #include <resip/recon/RemoteIMPagerParticipant.hxx>
@@ -1153,11 +1152,6 @@ main (int argc, char** argv)
    }
 #endif
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   resip::FindMemoryLeaks fml;
-   {
-#endif
-
    if ( signal( SIGINT, signalHandler ) == SIG_ERR )
    {
       cerr << "Couldn't install signal handler for SIGINT" << endl;
@@ -1712,10 +1706,6 @@ main (int argc, char** argv)
    InfoLog(LOG_PREFIX << "testUA is shutdown.");
    OsSysLog::shutdown();
    sleepSeconds(2);
-
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-} // end FML scope
-#endif
 }
 
 

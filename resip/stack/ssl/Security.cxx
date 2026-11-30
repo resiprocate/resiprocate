@@ -29,7 +29,6 @@
 #include "rutil/ParseBuffer.hxx"
 #include "rutil/DnsUtil.hxx"
 #include "rutil/FileSystem.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #if !defined(WIN32)
 #include <sys/types.h>

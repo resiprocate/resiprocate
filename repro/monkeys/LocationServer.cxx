@@ -15,8 +15,6 @@
 #include "repro/Proxy.hxx"
 #include "resip/stack/SipStack.hxx"
 
-#include "rutil/WinLeakCheck.hxx"
-
 
 #include "rutil/Logger.hxx"
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO

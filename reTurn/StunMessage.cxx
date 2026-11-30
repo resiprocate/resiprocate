@@ -12,7 +12,6 @@
 #include <rutil/Random.hxx>
 #include <rutil/DataStream.hxx>
 #include <rutil/DigestStream.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

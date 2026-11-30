@@ -56,7 +56,6 @@ int _kbhit() {
 #include <rutil/Logger.hxx>
 #include <rutil/DnsUtil.hxx>
 #include <rutil/BaseException.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #include <resip/stack/HEPSipMessageLoggingHandler.hxx>
 #include <reflow/HEPRTCPEventLoggingHandler.hxx>
@@ -783,11 +782,6 @@ ReConServerProcess::main (int argc, char** argv) // NOLINT(bugprone-exception-es
 {
    installSignalHandler();
 
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-   resip::FindMemoryLeaks fml;
-   {
-#endif
-
    Data defaultConfigFilename("reConServer.config");
    ReConServerConfig reConServerConfig;
    try
@@ -1498,10 +1492,6 @@ ReConServerProcess::main (int argc, char** argv) // NOLINT(bugprone-exception-es
 #endif
    }
    ::sleepSeconds(2);
-
-#if defined(WIN32) && defined(_DEBUG) && defined(LEAK_CHECK) 
-} // end FML scope
-#endif
 
    return 0;
 }

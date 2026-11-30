@@ -13,7 +13,6 @@
 #include "resip/stack/ssl/TlsTransport.hxx"
 #include "resip/stack/ssl/TlsConnection.hxx"
 #include "resip/stack/ssl/Security.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::TRANSPORT
 

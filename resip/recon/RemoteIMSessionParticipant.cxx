@@ -21,8 +21,6 @@
 #include <resip/dum/ServerOutOfDialogReq.hxx>
 #include <resip/dum/ServerSubscription.hxx>
 
-#include <rutil/WinLeakCheck.hxx>
-
 #include <utility>
 
 using namespace recon;

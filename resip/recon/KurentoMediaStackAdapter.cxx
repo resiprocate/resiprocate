@@ -25,7 +25,6 @@
 #include "DtmfEvent.hxx"
 #include "KurentoRemoteParticipant.hxx"
 #include "Conversation.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 #include "cajun/json/elements.h"
 

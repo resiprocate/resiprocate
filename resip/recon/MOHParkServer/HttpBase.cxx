@@ -18,7 +18,6 @@
 #include "HttpBase.hxx"
 #include "HttpConnection.hxx"
 #include "WebAdmin.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 using namespace resip;

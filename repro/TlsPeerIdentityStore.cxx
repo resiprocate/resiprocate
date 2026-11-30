@@ -11,7 +11,6 @@
 
 #include "repro/TlsPeerIdentityStore.hxx"
 #include "repro/AbstractDb.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 using namespace resip;

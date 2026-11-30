@@ -10,7 +10,6 @@
 #include <rutil/Logger.hxx>
 #include <resip/stack/SipMessage.hxx>
 #include <resip/dum/AppDialogSet.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 #define RESIPROCATE_SUBSYSTEM ReconSubsystem::RECON
 

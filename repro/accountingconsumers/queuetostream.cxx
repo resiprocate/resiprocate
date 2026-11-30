@@ -6,7 +6,6 @@
 #include "repro/PersistentMessageQueue.hxx"
 #include <rutil/Time.hxx>
 #include <rutil/Logger.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace resip;
 using namespace std;

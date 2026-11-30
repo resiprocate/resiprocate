@@ -1,6 +1,5 @@
 #include "resip/dum/DialogUsageManager.hxx"
 #include "resip/dum/TargetCommand.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

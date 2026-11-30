@@ -18,7 +18,6 @@
 #include "repro/SqlDb.hxx"
 #endif
 #include "resip/stack/SipStack.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
 

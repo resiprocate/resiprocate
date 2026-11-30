@@ -49,7 +49,6 @@
 #ifndef USE_SSL
 #include "rutil/Sha1.hxx"
 #endif
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace std;
 

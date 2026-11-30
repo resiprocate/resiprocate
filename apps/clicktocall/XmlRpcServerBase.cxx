@@ -13,7 +13,6 @@
 #include "AppSubsystem.hxx"
 #include "XmlRpcServerBase.hxx"
 #include "XmlRpcConnection.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace clicktocall;
 using namespace resip;

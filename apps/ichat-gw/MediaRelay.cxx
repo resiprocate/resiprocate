@@ -14,7 +14,6 @@
 
 #include "AppSubsystem.hxx"
 #include "MediaRelay.hxx"
-#include <rutil/WinLeakCheck.hxx>
 
 #include <utility>
 

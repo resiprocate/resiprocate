@@ -5,7 +5,6 @@
 #include "rutil/Data.hxx"
 #include "resip/stack/Via.hxx"
 #include "repro/Proxy.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 namespace repro
 {

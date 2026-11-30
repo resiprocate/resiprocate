@@ -7,7 +7,6 @@
 #include "resip/dum/WsCookieAuthManager.hxx"
 #include "resip/stack/Helper.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::DUM
 

@@ -89,8 +89,6 @@
 #include "repro/PostgreSqlDb.hxx"
 #endif
 
-#include "rutil/WinLeakCheck.hxx"
-
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
 
 using namespace resip;

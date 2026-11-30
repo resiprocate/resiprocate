@@ -5,7 +5,6 @@
 #include "AsyncSocketBase.hxx"
 #include "UdpRelayServer.hxx"
 #include "RemotePeer.hxx"
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "ReTurnSubsystem.hxx"
 

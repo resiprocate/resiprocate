@@ -8,7 +8,6 @@
 #include "rutil/Random.hxx"
 #include "rutil/BaseException.hxx"
 #include "rutil/ParseBuffer.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 using namespace resip;
 using namespace std;

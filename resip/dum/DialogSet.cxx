@@ -24,7 +24,6 @@
 #include "rutil/Logger.hxx"
 #include "rutil/Random.hxx"
 #include "rutil/Inserter.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

@@ -17,7 +17,6 @@
 #include "rutil/Lock.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Inserter.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <set>
 #include <utility>

@@ -27,7 +27,6 @@
 #include <resip/dum/ServerInviteSession.hxx>
 #include <resip/dum/ClientSubscription.hxx>
 #include <resip/dum/AppDialogSetFactory.hxx>
-#include <rutil/WinLeakCheck.hxx>
 
 using namespace clicktocall;
 using namespace resip;

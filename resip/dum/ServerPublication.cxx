@@ -6,7 +6,6 @@
 #include "resip/dum/PublicationPersistenceManager.hxx"
 #include "resip/stack/Helper.hxx"
 #include "resip/stack/SecurityAttributes.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

@@ -36,7 +36,6 @@
 #include "rutil/dns/DnsNaptrRecord.hxx"
 #include "rutil/dns/DnsSrvRecord.hxx"
 #include "rutil/dns/RRVip.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::DNS
 

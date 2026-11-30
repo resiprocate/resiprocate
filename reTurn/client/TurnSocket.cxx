@@ -2,7 +2,6 @@
 #include "../AsyncSocketBase.hxx"
 #include "ErrorCode.hxx"
 #include <rutil/Lock.hxx>
-#include <rutil/WinLeakCheck.hxx>
 #include <rutil/Logger.hxx>
 #include "../ReTurnSubsystem.hxx"
 

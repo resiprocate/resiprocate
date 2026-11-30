@@ -9,7 +9,6 @@
 #include "rutil/Logger.hxx"
 #include "resip/stack/TcpTransport.hxx"
 #include "resip/stack/TcpConnection.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::TRANSPORT
 

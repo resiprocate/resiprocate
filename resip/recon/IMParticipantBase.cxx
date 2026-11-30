@@ -4,8 +4,6 @@
 
 #include "IMParticipantBase.hxx"
 
-#include <rutil/WinLeakCheck.hxx>
-
 using namespace recon;
 using namespace resip;
 using namespace std;

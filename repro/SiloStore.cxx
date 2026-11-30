@@ -5,7 +5,6 @@
 #include "resip/stack/SipMessage.hxx"
 
 #include "repro/SiloStore.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 
 using namespace resip;

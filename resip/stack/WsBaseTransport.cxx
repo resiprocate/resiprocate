@@ -8,7 +8,6 @@
 #include "rutil/Logger.hxx"
 #include "resip/stack/WsBaseTransport.hxx"
 #include "resip/stack/WsConnection.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <utility>
 

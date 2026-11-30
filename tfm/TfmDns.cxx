@@ -2,7 +2,6 @@
 
 #include "rutil/DnsUtil.hxx"
 #include "TfmDns.hxx"
-#include "rutil/WinLeakCheck.hxx"
 
 #include <ares.h>
 #include <ares_dns.h>
