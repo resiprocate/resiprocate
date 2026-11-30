@@ -638,7 +638,23 @@ class SipMessage : public TransactionMessage
 
       SipMessage& operator=(const SipMessage& rhs);
       
-      /// Returns the transaction id from the branch or if 2543, the computed hash.
+      /**
+         @brief Returns the transaction id used to match this message to a
+         transaction.
+
+         For RFC 3261 messages on the client side of a transaction (requests
+         from the TU, responses from the wire) this is the top Via branch.
+         On the server side (requests from the wire, responses from the TU)
+         it is the branch followed by the top Via sent-by host (lowercased)
+         and port (the transport's default port when absent), separated by
+         ';', as required by RFC 3261 section 17.2.3.  A CANCEL and the ACK
+         for a non-2xx response share the id of their INVITE.  For RFC 2543
+         messages it is the computed hash (see getRFC2543TransactionId).
+
+         The server side id is rebuilt from the current top Via on every
+         call into storage owned by this message, so copy it if it must not
+         change when the top Via is modified.
+      */
       virtual const Data& getTransactionId() const;
 
       /**
@@ -663,6 +679,17 @@ class SipMessage : public TransactionMessage
       void parseAllHeaders();
       
       static bool checkContentLength;
+
+      /**
+         @brief When true (the default), server side transaction ids include
+         the top Via sent-by as well as the branch, so requests from
+         different clients that reuse a branch form separate transactions
+         (RFC 3261 section 17.2.3).  Set to false to match server
+         transactions on the branch alone, for example when a CANCEL can
+         reach this stack through a different upstream node than its
+         INVITE.  Set once, before the stack starts processing messages.
+      */
+      static bool includeSentByInTransactionId;
 
       /**
       @brief Base exception for SipMessage related exceptions
@@ -1154,6 +1181,11 @@ class SipMessage : public TransactionMessage
       // cached value of a hash of the transaction id for a message received
       // from a 2543 sip element. as per rfc3261 see 17.2.3
       mutable Data mRFC2543TransactionId;
+
+      // not a cache: getTransactionId() returns a reference, so the server side
+      // transaction id (branch + sent-by, rfc3261 17.2.3) is built into this
+      // buffer on every call; the top Via can change between calls
+      mutable Data mServerTransactionIdBuffer;
 
       // is a request or response
       bool mRequest;

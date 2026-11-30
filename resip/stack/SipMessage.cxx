@@ -150,6 +150,7 @@ SipMessage::KnownHeaders::find(Headers::Type type) noexcept
 
 
 bool SipMessage::checkContentLength=true;
+bool SipMessage::includeSentByInTransactionId=true;
 
 SipMessage::SipMessage(const Tuple *receivedTransportTuple)
    : mIsDecorated(false),
@@ -255,6 +256,7 @@ SipMessage::init(const SipMessage& rhs)
    mSource = rhs.mSource;
    mDestination = rhs.mDestination;
    mRFC2543TransactionId = rhs.mRFC2543TransactionId;
+   mServerTransactionIdBuffer.clear(); // rebuilt on demand from the top Via
    mRequest = rhs.mRequest;
    mResponse = rhs.mResponse;
    mInvalid = rhs.mInvalid;
@@ -472,7 +474,38 @@ SipMessage::getTransactionId() const
        && (!header(h_Vias).front().param(p_branch).getTransactionId().empty())
      )
    {
-      return header(h_Vias).front().param(p_branch).getTransactionId();
+      const Via& via = header(h_Vias).front();
+      const Data& branchTid = via.param(p_branch).getTransactionId();
+      if (!includeSentByInTransactionId ||
+          !(mRequest || mResponse) ||
+          isClientTransaction())
+      {
+         // On the client side we created the branch, so it is unique on its own.
+         return branchTid;
+      }
+
+      // rfc3261 17.2.3 - on the server side a request matches a transaction
+      // only if both the branch and the sent-by of the top Via match. The
+      // method is not added: CANCEL is split into its own transaction by
+      // TransactionState, and the ACK for a non-2xx response belongs to the
+      // INVITE transaction. Rebuilt on every call (reusing the buffer) since
+      // the top Via can be modified after the first call.
+      Data host(via.sentHost());
+      host.lowercase();
+      int port = via.sentPort();
+      if (port == 0)
+      {
+         port = (isEqualNoCase(via.transport(), Symbols::TLS) ||
+                 isEqualNoCase(via.transport(), Symbols::DTLS)) ?
+                Symbols::DefaultSipsPort : Symbols::DefaultSipPort;
+      }
+      mServerTransactionIdBuffer.clear();
+      mServerTransactionIdBuffer += branchTid;
+      mServerTransactionIdBuffer += ';';
+      mServerTransactionIdBuffer += host;
+      mServerTransactionIdBuffer += ';';
+      mServerTransactionIdBuffer += Data(port);
+      return mServerTransactionIdBuffer;
    }
    else
    {

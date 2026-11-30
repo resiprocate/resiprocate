@@ -1063,7 +1063,8 @@ main(int argc, char** argv)
      assert(r3->header(h_AllowEvents).size() == 2);
      assert(r3->header(h_AllowEvents).front().value() == "foo");
      resipCerr << r3->brief() << endl;
-     assert(Data::from(r3->brief()) == "SipResp: 489 tid=899769382 cseq=1 SUBSCRIBE / 1 from(tu)");
+     // A response from the TU is on the server side, so the tid includes the sent-by
+     assert(Data::from(r3->brief()) == "SipResp: 489 tid=899769382;rjs.localdomain;5070 cseq=1 SUBSCRIBE / 1 from(tu)");
 
      const char * txt4 = ("SIP/2.0 489 Bad Event" CRLF
                     "Via: SIP/2.0/UDP RjS.localdomain:5070;branch=z9hG4bK" RESIP_COOKIE "1---899769382" CRLF
@@ -1427,6 +1428,81 @@ main(int argc, char** argv)
       assert(msg8->getTransactionId() != msg9->getTransactionId());
       assert(msg9->getTransactionId() != msg10->getTransactionId());
       assert(msg10->getTransactionId() == msg11->getTransactionId());
+   }
+
+   {
+      // RFC 3261 17.2.3: server transactions match on the top Via branch AND sent-by
+      resipCerr << "Testing sent-by in RFC 3261 transaction ids" << endl;
+
+      auto makeRequest = [](const char* method, const char* via, bool isExternal)
+      {
+         Data txt;
+         {
+            DataStream ds(txt);
+            ds << method << " sip:bob@biloxi.com SIP/2.0\r\n"
+               << "Via: " << via << "\r\n"
+               << "To: Bob <sip:bob@biloxi.com>\r\n"
+               << "From: Alice <sip:alice@atlanta.com>;tag=1928301774\r\n"
+               << "Call-ID: a84b4c76e66710\r\n"
+               << "CSeq: 314159 " << method << "\r\n"
+               << "Max-Forwards: 70\r\n"
+               << "Content-Length: 0\r\n"
+               << "\r\n";
+         }
+         return unique_ptr<SipMessage>(TestSupport::makeMessage(txt, isExternal));
+      };
+
+      const char* viaA = "SIP/2.0/UDP pc33.atlanta.com:5060;branch=z9hG4bK776asdhds";
+      unique_ptr<SipMessage> invA(makeRequest("INVITE", viaA, true));
+      resipCerr << "invA tid=" << invA->getTransactionId() << endl;
+      assert(invA->getTransactionId() == "776asdhds;pc33.atlanta.com;5060");
+
+      // Same branch from a different client is a different transaction
+      unique_ptr<SipMessage> invB(makeRequest("INVITE", "SIP/2.0/UDP pc34.atlanta.com:5060;branch=z9hG4bK776asdhds", true));
+      assert(invA->getTransactionId() != invB->getTransactionId());
+      unique_ptr<SipMessage> invC(makeRequest("INVITE", "SIP/2.0/UDP pc33.atlanta.com:5070;branch=z9hG4bK776asdhds", true));
+      assert(invA->getTransactionId() != invC->getTransactionId());
+
+      // Host case and an omitted default port don't matter; received/rport params don't either
+      unique_ptr<SipMessage> invD(makeRequest("INVITE", "SIP/2.0/UDP PC33.Atlanta.COM;branch=z9hG4bK776asdhds;received=10.0.0.1;rport=5999", true));
+      assert(invA->getTransactionId() == invD->getTransactionId());
+      unique_ptr<SipMessage> invTls(makeRequest("INVITE", "SIP/2.0/TLS pc33.atlanta.com;branch=z9hG4bK776asdhds", true));
+      assert(invTls->getTransactionId() == "776asdhds;pc33.atlanta.com;5061");
+
+      // CANCEL and the ACK for a non-2xx response share the INVITE's tid
+      unique_ptr<SipMessage> cancelA(makeRequest("CANCEL", viaA, true));
+      assert(cancelA->getTransactionId() == invA->getTransactionId());
+      unique_ptr<SipMessage> ackA(makeRequest("ACK", viaA, true));
+      assert(ackA->getTransactionId() == invA->getTransactionId());
+
+      // A response built by the TU matches the server transaction of its request
+      unique_ptr<SipMessage> resp(Helper::makeResponse(*invA, 180));
+      assert(!resp->isExternal());
+      assert(resp->getTransactionId() == invA->getTransactionId());
+
+      // The id follows changes to the top Via
+      unique_ptr<SipMessage> invE(makeRequest("INVITE", viaA, true));
+      assert(invE->getTransactionId() == invA->getTransactionId());
+      invE->header(h_Vias).front().sentHost() = "pc35.atlanta.com";
+      assert(invE->getTransactionId() == "776asdhds;pc35.atlanta.com;5060");
+
+      // A copy has the same id
+      SipMessage invCopy(*invA);
+      assert(invCopy.getTransactionId() == invA->getTransactionId());
+
+      // Client side (request from the TU, response from the wire) is the branch alone
+      unique_ptr<SipMessage> invFromTu(makeRequest("INVITE", viaA, false));
+      assert(invFromTu->getTransactionId() == "776asdhds");
+      unique_ptr<SipMessage> respFromWire(Helper::makeResponse(*invFromTu, 180));
+      respFromWire->setFromExternal();
+      assert(respFromWire->getTransactionId() == "776asdhds");
+
+      // Opt-out: server side matches on the branch alone
+      SipMessage::includeSentByInTransactionId = false;
+      assert(invA->getTransactionId() == "776asdhds");
+      assert(invA->getTransactionId() == invB->getTransactionId());
+      SipMessage::includeSentByInTransactionId = true;
+      assert(invA->getTransactionId() != invB->getTransactionId());
    }
    
    {

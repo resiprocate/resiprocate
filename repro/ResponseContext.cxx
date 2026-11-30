@@ -489,6 +489,10 @@ ResponseContext::buildTargetRequest(Target *target)
 {
    SipMessage &orig = mRequestContext.getOriginalRequest();
    std::unique_ptr<SipMessage> request(new SipMessage(orig));
+   // The copy is still marked external like the original.  It is a request we
+   // are sending on a new client transaction, so mark it as coming from the TU
+   // before anything asks for its transaction id.
+   request->setFromTU();
 
    // If the target has a ;lr parameter, then perform loose routing
    if (target->uri().exists(p_lr))
@@ -1575,6 +1579,7 @@ repro::operator<<(EncodeStream& strm, const ResponseContext& rc)
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without
