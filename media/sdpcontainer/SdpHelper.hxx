@@ -39,11 +39,13 @@ public:
 
 private:
    static sdpcontainer::SdpMediaLine* parseMediaLine(const resip::SdpContents::Session::Medium& resipMedia, const resip::SdpContents::Session& resipSession, bool sessionRtcpEnabled);
-   static void parseCryptoParams(resip::ParseBuffer& pb, 
-                                 sdpcontainer::SdpMediaLine::SdpCryptoKeyMethod& keyMethod, 
-                                 resip::Data& keyValue, 
-                                 unsigned int& srtpLifetime, 
-                                 unsigned int& srtpMkiValue, 
+   // Returns false if the key parameter is invalid under RFC 4568, in which case the whole
+   // a=crypto line is invalid.  May also throw resip::ParseException.
+   static bool parseCryptoParams(resip::ParseBuffer& pb,
+                                 sdpcontainer::SdpMediaLine::SdpCryptoKeyMethod& keyMethod,
+                                 resip::Data& keyValue,
+                                 uint64_t& srtpLifetime,
+                                 uint64_t& srtpMkiValue, 
                                  unsigned int& srtpMkiLength);
 
 };

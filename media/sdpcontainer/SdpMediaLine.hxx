@@ -194,7 +194,7 @@ public:
       class SdpCryptoKeyParam 
       {
       public:
-         SdpCryptoKeyParam(SdpCryptoKeyMethod keyMethod=SdpMediaLine::CRYPTO_KEY_METHOD_NONE, const char * keyValue=0, unsigned int srtpLifetime=0, unsigned int srtpMkiValue=0, unsigned int srtpMkiLength=0) :
+         SdpCryptoKeyParam(SdpCryptoKeyMethod keyMethod=SdpMediaLine::CRYPTO_KEY_METHOD_NONE, const char * keyValue=0, uint64_t srtpLifetime=0, uint64_t srtpMkiValue=0, unsigned int srtpMkiLength=0) :
             mKeyMethod(keyMethod), mKeyValue(keyValue), mSrtpLifetime(srtpLifetime), mSrtpMkiValue(srtpMkiValue), mSrtpMkiLength(srtpMkiLength) {}
          SdpCryptoKeyParam(const SdpCryptoKeyParam& rhs) :
             mKeyMethod(rhs.mKeyMethod), mKeyValue(rhs.mKeyValue), mSrtpLifetime(rhs.mSrtpLifetime), mSrtpMkiValue(rhs.mSrtpMkiValue), mSrtpMkiLength(rhs.mSrtpMkiLength) {}
@@ -205,11 +205,11 @@ public:
          void setKeyValue(const char * keyValue) { mKeyValue = keyValue; }
          const resip::Data& getKeyValue() const { return mKeyValue; }
 
-         void setSrtpLifetime(unsigned int srtpLifetime) { mSrtpLifetime = srtpLifetime; }
-         unsigned int getSrtpLifetime() const { return mSrtpLifetime; }
+         void setSrtpLifetime(uint64_t srtpLifetime) { mSrtpLifetime = srtpLifetime; }
+         uint64_t getSrtpLifetime() const { return mSrtpLifetime; }
 
-         void setSrtpMkiValue(unsigned int srtpMkiValue) { mSrtpMkiValue = srtpMkiValue; }
-         unsigned int getSrtpMkiValue() const { return mSrtpMkiValue; }
+         void setSrtpMkiValue(uint64_t srtpMkiValue) { mSrtpMkiValue = srtpMkiValue; }
+         uint64_t getSrtpMkiValue() const { return mSrtpMkiValue; }
 
          void setSrtpMkiLength(unsigned int srtpMkiLength) { mSrtpMkiLength = srtpMkiLength; }
          unsigned int getSrtpMkiLength() const { return mSrtpMkiLength; }
@@ -217,8 +217,8 @@ public:
       private:
          SdpCryptoKeyMethod mKeyMethod;
          resip::Data        mKeyValue;  // srtp key-salt or generic key-info
-         unsigned int       mSrtpLifetime;
-         unsigned int       mSrtpMkiValue;
+         uint64_t           mSrtpLifetime;  // RFC 4568 lifetimes go up to 2^48; 0 means not given
+         uint64_t           mSrtpMkiValue;  // must fit in mSrtpMkiLength bytes
          unsigned int       mSrtpMkiLength;
       };
 
@@ -238,7 +238,7 @@ public:
       void setSuite(SdpCryptoSuiteType suite) { mSuite = suite; }
       SdpCryptoSuiteType getSuite() const { return mSuite; }
 
-      void addCryptoKeyParam(SdpCryptoKeyMethod keyMethod, const char * keyValue, unsigned int srtpLifetime=0, unsigned int srtpMkiValue=0, unsigned int srtpMkiLength=0)
+      void addCryptoKeyParam(SdpCryptoKeyMethod keyMethod, const char * keyValue, uint64_t srtpLifetime=0, uint64_t srtpMkiValue=0, unsigned int srtpMkiLength=0)
       { addCryptoKeyParam(SdpCryptoKeyParam(keyMethod, keyValue, srtpLifetime, srtpMkiValue, srtpMkiLength)); }
       void addCryptoKeyParam(const SdpCryptoKeyParam& keyParam) { mCryptoKeyParams.push_back(keyParam); }
       void clearCryptoKeyParams() { mCryptoKeyParams.clear(); }
@@ -260,7 +260,7 @@ public:
       SdpCryptoSrtpFecOrderType getSrtpFecOrder() const { return mSrtpFecOrder; }
       static SdpCryptoSrtpFecOrderType getSrtpFecOrderFromString(const char * order);
 
-      void setSrtpFecKey(SdpCryptoKeyMethod keyMethod, const char * keyValue, unsigned int srtpLifetime=0, unsigned int srtpMkiValue=0, unsigned int srtpMkiLength=0) 
+      void setSrtpFecKey(SdpCryptoKeyMethod keyMethod, const char * keyValue, uint64_t srtpLifetime=0, uint64_t srtpMkiValue=0, unsigned int srtpMkiLength=0) 
       { mSrtpFecKey.setKeyMethod(keyMethod); mSrtpFecKey.setKeyValue(keyValue); mSrtpFecKey.setSrtpLifetime(srtpLifetime); 
         mSrtpFecKey.setSrtpMkiValue(srtpMkiValue); mSrtpFecKey.setSrtpMkiLength(srtpMkiLength); }
       const SdpCryptoKeyParam& getSrtpFecKey() const { return mSrtpFecKey; }
@@ -273,7 +273,7 @@ public:
       const GenericSessionParamList& getGenericSessionParams() const { return mGenericSessionParams; }
 
    private:
-      unsigned int       mTag;         
+      unsigned int       mTag;
       SdpCryptoSuiteType mSuite;
       CryptoKeyParamList mCryptoKeyParams;
       unsigned int       mSrtpKdr;
@@ -283,7 +283,7 @@ public:
       SdpCryptoSrtpFecOrderType mSrtpFecOrder;
       SdpCryptoKeyParam  mSrtpFecKey;
       unsigned int       mSrtpWsh;
-      GenericSessionParamList mGenericSessionParams; 
+      GenericSessionParamList mGenericSessionParams;
    };
 
    typedef enum 

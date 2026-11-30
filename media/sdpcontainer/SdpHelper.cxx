@@ -1,5 +1,7 @@
-#include <map> 
+#include <map>
 #include <utility>
+#include <cstdint>
+#include <memory>
 
 #include "SdpHelper.hxx"
 #include "Sdp.hxx"
@@ -7,6 +9,8 @@
 #include "SdpCodec.hxx"
 #include "SdpCandidate.hxx"
 
+#include <rutil/ParseBuffer.hxx>
+#include <rutil/ParseException.hxx>
 #include <rutil/WinLeakCheck.hxx>
 
 using namespace resip;
@@ -1079,98 +1083,106 @@ SdpHelper::parseMediaLine(const SdpContents::Session::Medium& resipMedia, const 
 
 SdpMediaLine::SdpCrypto* SdpHelper::parseCryptoLine(const Data& cryptoLine)
 {
-   SdpMediaLine::SdpCrypto *crypto = 0;
-
-   ParseBuffer pb(cryptoLine);
-   unsigned int tag = pb.uInt32();
-   Data token;
-   SdpMediaLine::SdpCryptoSuiteType suite;
-           
-   pb.skipToChar(Symbols::SPACE[0]);
-   const char * anchor = pb.skipWhitespace();
-   pb.skipToChar(Symbols::SPACE[0]);
-   pb.data(token, anchor);
-   suite = SdpMediaLine::getCryptoSuiteTypeFromString(token.c_str());
-   if(suite != SdpMediaLine::CRYPTO_SUITE_TYPE_NONE)
+   // RFC 4568 6.1: an invalid key parameter makes the entire crypto attribute invalid, but
+   // not the rest of the SDP, so a line that doesn't parse is dropped and 0 is returned.
+   std::unique_ptr<SdpMediaLine::SdpCrypto> crypto;
+   try
    {
-      crypto = new SdpMediaLine::SdpCrypto;
-      crypto->setTag(tag);
-      crypto->setSuite(suite);
-      anchor = pb.skipWhitespace();
+      ParseBuffer pb(cryptoLine);
+      unsigned int tag = pb.uInt32();
+      Data token;
+      SdpMediaLine::SdpCryptoSuiteType suite;
 
-      // Loop through KeyParams
-      while(true)
+      pb.skipToChar(Symbols::SPACE[0]);
+      const char * anchor = pb.skipWhitespace();
+      pb.skipToChar(Symbols::SPACE[0]);
+      pb.data(token, anchor);
+      suite = SdpMediaLine::getCryptoSuiteTypeFromString(token.c_str());
+      if(suite != SdpMediaLine::CRYPTO_SUITE_TYPE_NONE)
       {
-         SdpMediaLine::SdpCryptoKeyMethod method;
-         Data keyValue;
-         unsigned int lifetime = 0;
-         unsigned int mkiValue = 0;
-         unsigned int mkiLength = 0;
-
-         parseCryptoParams(pb, method, keyValue, lifetime, mkiValue, mkiLength);
-         crypto->addCryptoKeyParam(method, keyValue.c_str(), lifetime, mkiValue, mkiLength);
-
-         if(pb.eof() || *pb.position() != ';') break;
-         anchor = pb.skipChar();
-      }
-      while(!pb.eof())
-      {
+         crypto.reset(new SdpMediaLine::SdpCrypto);
+         crypto->setTag(tag);
+         crypto->setSuite(suite);
          anchor = pb.skipWhitespace();
-         pb.skipToOneOf(" =");
-         pb.data(token, anchor);
-         if(token == "KDR")
+
+         // Loop through KeyParams
+         while(true)
          {
-            pb.skipChar();
-            crypto->setSrtpKdr(pb.uInt32());
-         }
-         else if(token == "UNENCRYPTED_SRTP")
-         {
-            crypto->setEncryptedSrtp(false);
-         }
-         else if(token == "UNENCRYPTED_SRTCP")
-         {
-            crypto->setEncryptedSrtcp(false);
-         }
-         else if(token == "UNAUTHENTICATED_SRTP")
-         {
-            crypto->setAuthenticatedSrtp(false);
-         }
-         else if(token == "FEC_ORDER")
-         {
-            anchor = pb.skipChar();
-            pb.skipToChar(Symbols::SPACE[0]);
-            pb.data(token, anchor);
-            crypto->setSrtpFecOrder(SdpMediaLine::SdpCrypto::getSrtpFecOrderFromString(token.c_str()));
-         }
-         else if(token == "FEC_KEY")
-         {
-            anchor = pb.skipChar();
             SdpMediaLine::SdpCryptoKeyMethod method;
             Data keyValue;
-            unsigned int lifetime = 0;
-            unsigned int mkiValue = 0;
+            uint64_t lifetime = 0;
+            uint64_t mkiValue = 0;
             unsigned int mkiLength = 0;
 
-            parseCryptoParams(pb, method, keyValue, lifetime, mkiValue, mkiLength);
-            crypto->setSrtpFecKey(method, keyValue.c_str(), lifetime, mkiValue, mkiLength);
+            if(!parseCryptoParams(pb, method, keyValue, lifetime, mkiValue, mkiLength)) return 0;
+            crypto->addCryptoKeyParam(method, keyValue.c_str(), lifetime, mkiValue, mkiLength);
+
+            if(pb.eof() || *pb.position() != ';') break;
+            anchor = pb.skipChar();
          }
-         else if(token == "WSH")
+         while(!pb.eof())
          {
-            pb.skipChar();
-            crypto->setSrtpWsh(pb.uInt32());
-         }
-         else
-         {
-            if(!pb.eof() && *pb.position() == '=')
+            anchor = pb.skipWhitespace();
+            pb.skipToOneOf(" =");
+            pb.data(token, anchor);
+            if(token == "KDR")
             {
+               pb.skipChar();
+               crypto->setSrtpKdr(pb.uInt32());
+            }
+            else if(token == "UNENCRYPTED_SRTP")
+            {
+               crypto->setEncryptedSrtp(false);
+            }
+            else if(token == "UNENCRYPTED_SRTCP")
+            {
+               crypto->setEncryptedSrtcp(false);
+            }
+            else if(token == "UNAUTHENTICATED_SRTP")
+            {
+               crypto->setAuthenticatedSrtp(false);
+            }
+            else if(token == "FEC_ORDER")
+            {
+               anchor = pb.skipChar();
                pb.skipToChar(Symbols::SPACE[0]);
                pb.data(token, anchor);
+               crypto->setSrtpFecOrder(SdpMediaLine::SdpCrypto::getSrtpFecOrderFromString(token.c_str()));
             }
-            crypto->addGenericSessionParam(token.c_str());
+            else if(token == "FEC_KEY")
+            {
+               anchor = pb.skipChar();
+               SdpMediaLine::SdpCryptoKeyMethod method;
+               Data keyValue;
+               uint64_t lifetime = 0;
+               uint64_t mkiValue = 0;
+               unsigned int mkiLength = 0;
+
+               if(!parseCryptoParams(pb, method, keyValue, lifetime, mkiValue, mkiLength)) return 0;
+               crypto->setSrtpFecKey(method, keyValue.c_str(), lifetime, mkiValue, mkiLength);
+            }
+            else if(token == "WSH")
+            {
+               pb.skipChar();
+               crypto->setSrtpWsh(pb.uInt32());
+            }
+            else
+            {
+               if(!pb.eof() && *pb.position() == '=')
+               {
+                  pb.skipToChar(Symbols::SPACE[0]);
+                  pb.data(token, anchor);
+               }
+               crypto->addGenericSessionParam(token.c_str());
+            }
          }
       }
    }
-   return crypto;
+   catch(ParseException&)
+   {
+      return 0;
+   }
+   return crypto.release();
 }
 
 bool SdpHelper::parseFingerPrintLine(const resip::Data& fingerprintLine, SdpMediaLine::SdpFingerPrintHashFuncType& hashType, resip::Data& fingerPrint)
@@ -1414,11 +1426,18 @@ void testSDPCapabilityNegotiationParsing(void)
    return;
 }
 
-void SdpHelper::parseCryptoParams(ParseBuffer& pb, 
-                                       SdpMediaLine::SdpCryptoKeyMethod& keyMethod, 
-                                       Data& keyValue, 
-                                       unsigned int& srtpLifetime, 
-                                       unsigned int& srtpMkiValue, 
+// RFC 4568 6.2 (and RFC 6188, RFC 7714 for the other suites we know): no SRTP crypto-suite
+// allows a master key lifetime above 2^48 packets.
+static const unsigned int SrtpMaxLifetimeExponent = 48;
+static const uint64_t SrtpMaxLifetime = UINT64_C(1) << SrtpMaxLifetimeExponent;
+// RFC 4568 9.2: mki-length = 1*3DIGIT ; range 1..128
+static const unsigned int SrtpMaxMkiLength = 128;
+
+bool SdpHelper::parseCryptoParams(ParseBuffer& pb,
+                                       SdpMediaLine::SdpCryptoKeyMethod& keyMethod,
+                                       Data& keyValue,
+                                       uint64_t& srtpLifetime,
+                                       uint64_t& srtpMkiValue,
                                        unsigned int& srtpMkiLength)
 {
    const char * anchor = pb.position();
@@ -1433,46 +1452,55 @@ void SdpHelper::parseCryptoParams(ParseBuffer& pb,
       pb.data(keyValue, anchor);
       if(!pb.eof() && *pb.position() == '|')
       {
+         // RFC 4568 9.2:
+         //   srtp-key-info = key-salt ["|" lifetime] ["|" mki]
+         //   lifetime      = ["2^"] 1*(DIGIT)
+         //   mki           = mki-value ":" mki-length
+         // Both optional fields start with a number; what follows it says which one it is.
          pb.skipChar();
-         unsigned int base = pb.uInt32();
+         uint64_t value = pb.uInt64();
          pb.skipToOneOf("^|:;", Symbols::SPACE);
-         if(*pb.position() == '^')
+         if(pb.eof() || *pb.position() != ':')
          {
-            pb.skipChar();
-            unsigned int exponent = pb.uInt32();  
-            // The exponent is taken from the offer, so don't let it set the number of
-            // multiplications.  RFC 4568 only allows 2^n here and srtpLifetime has 32 bits, so
-            // 2^n is 0 from n = 32 on and 32 multiplications are as many as are needed.
-            srtpLifetime = 1;
-            for(unsigned int i = 0; i < exponent && i < 32; i++) srtpLifetime *= base;
-            pb.skipToOneOf("|;", Symbols::SPACE);
-            if(!pb.eof() && *pb.position() == '|')
+            // It's the lifetime.  RFC 4568 6.1: "If the lifetime is too large or otherwise
+            // invalid, then the entire crypto attribute MUST be considered invalid."
+            if(!pb.eof() && *pb.position() == '^')
             {
+               // Only powers of 2 may be written this way.  The exponent comes from the
+               // offer, so check it before shifting by it.
+               if(value != 2) return false;
                pb.skipChar();
-               base = pb.uInt32();
-               pb.skipToOneOf(":;", Symbols::SPACE);
+               uint64_t exponent = pb.uInt64();
+               if(exponent > SrtpMaxLifetimeExponent) return false;
+               value = UINT64_C(1) << exponent;
+               pb.skipToOneOf("|;", Symbols::SPACE);
             }
-         }
-         else if(*pb.position() != ':')
-         {
-            srtpLifetime = base;
-            if(!pb.eof())
+            if(value == 0 || value > SrtpMaxLifetime) return false;
+            srtpLifetime = value;
+
+            if(pb.eof() || *pb.position() != '|')
             {
-               if(*pb.position() == '|')
-               {
-                  pb.skipChar();
-                  base = pb.uInt32();
-               }
-               pb.skipToOneOf(":;", Symbols::SPACE);
+               return true;  // no MKI
+            }
+            pb.skipChar();
+            value = pb.uInt64();
+            pb.skipToOneOf(":;", Symbols::SPACE);
+            if(pb.eof() || *pb.position() != ':')
+            {
+               return false;  // RFC 4568 6.1: an MKI without a length makes the attribute invalid
             }
          }
-         if(!pb.eof() && *pb.position() == ':')
-         {
-            srtpMkiValue = base;
-            pb.skipChar();
-            srtpMkiLength = pb.uInt32();
-            pb.skipToOneOf(";", Symbols::SPACE);
-         }
+
+         // MKI: value holds the mki-value and pb is at the ':'.  An mki-value too big for
+         // 64 bits made uInt64() throw above, so MKIs of more than 8 bytes are only
+         // accepted when their value fits in 8.
+         srtpMkiValue = value;
+         pb.skipChar();
+         srtpMkiLength = pb.uInt32();
+         if(srtpMkiLength == 0 || srtpMkiLength > SrtpMaxMkiLength) return false;
+         // mki-length is the size of the MKI field in bytes, so the value has to fit in it
+         if(srtpMkiLength < sizeof(uint64_t) && (srtpMkiValue >> (8 * srtpMkiLength)) != 0) return false;
+         pb.skipToOneOf(";", Symbols::SPACE);
       }
    }
    else
@@ -1485,6 +1513,7 @@ void SdpHelper::parseCryptoParams(ParseBuffer& pb,
          pb.skipToOneOf(";", Symbols::SPACE);
       }
    }
+   return true;
 }
 
 

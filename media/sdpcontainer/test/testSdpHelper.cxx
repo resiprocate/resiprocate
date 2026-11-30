@@ -1,6 +1,7 @@
 #include <rutil/Logger.hxx>
 #include <media/sdpcontainer/SdpHelper.hxx>
 
+#include <cstdint>
 #include <iostream>
 
 using namespace resip;
@@ -48,10 +49,12 @@ parseDirection(const Data& txt, unsigned int mediaLineIndex = 0)
    return (*it)->getDirection();
 }
 
-// Parse an SDES offer whose only key parameter has the given lifetime ("2^20", ...)
-// and return the srtpLifetime SdpHelper took from it.
-static unsigned int
-parseCryptoLifetime(const char* lifetime)
+static const char* const CryptoKey = "inline:d0RmdmcmVCspeEc3QGZiNWpVLFJhQX1cfHAwJSoj";
+
+// Parse an SDES offer whose one m= line has the given a=crypto lines (the text after
+// "a=crypto:"; pass 0 to leave the second one out) and return the cryptos SdpHelper kept.
+static sdpcontainer::SdpMediaLine::CryptoList
+parseCryptos(const Data& crypto1, const char* crypto2 = 0)
 {
    Data txt("v=0\r\n"
             "o=test 1 1 IN IP4 10.0.0.1\r\n"
@@ -59,17 +62,74 @@ parseCryptoLifetime(const char* lifetime)
             "c=IN IP4 10.0.0.1\r\n"
             "t=0 0\r\n"
             "m=audio 45894 RTP/SAVP 0\r\n");
-   txt += Data("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:d0RmdmcmVCspeEc3QGZiNWpVLFJhQX1cfHAwJSoj|") + lifetime + "\r\n";
+   txt += Data("a=crypto:") + crypto1 + "\r\n";
+   if(crypto2)
+   {
+      txt += Data("a=crypto:") + crypto2 + "\r\n";
+   }
    HeaderFieldValue hfv(txt.data(), txt.size());
    Mime type("application", "sdp");
    SdpContents stackSdp(hfv, type);
    std::unique_ptr<sdpcontainer::Sdp> sdp(SdpHelper::createSdpFromResipSdp(stackSdp));
 
+   assert(sdp.get());
    assert(sdp->getMediaLines().size() == 1);
-   const sdpcontainer::SdpMediaLine& mediaLine = *sdp->getMediaLines().front();
-   assert(mediaLine.getCryptos().size() == 1);
-   assert(mediaLine.getCryptos().front().getCryptoKeyParams().size() == 1);
-   return mediaLine.getCryptos().front().getCryptoKeyParams().front().getSrtpLifetime();
+   return sdp->getMediaLines().front()->getCryptos();
+}
+
+// Parse one AES_CM_128_HMAC_SHA1_80 a=crypto line with the given key parameter(s) and
+// session parameters.  Returns false if SdpHelper dropped the line as invalid.
+static bool
+parseKeyParams(const char* keyParams, sdpcontainer::SdpMediaLine::SdpCrypto& crypto, const char* sessionParams = 0)
+{
+   Data line = Data("1 AES_CM_128_HMAC_SHA1_80 ") + keyParams;
+   if(sessionParams)
+   {
+      line += Data(" ") + sessionParams;
+   }
+   sdpcontainer::SdpMediaLine::CryptoList cryptos = parseCryptos(line);
+   if(cryptos.empty())
+   {
+      return false;
+   }
+   assert(cryptos.size() == 1);
+   crypto = cryptos.front();
+   return true;
+}
+
+// Parse a line whose one key parameter is CryptoKey followed by 'keyInfoSuffix' ("|2^20",
+// "|2^20|1:4", ...).  Returns false if the line was dropped as invalid.
+static bool
+parseKeyInfo(const char* keyInfoSuffix, sdpcontainer::SdpMediaLine::SdpCrypto::SdpCryptoKeyParam& keyParam)
+{
+   Data keyParams = Data(CryptoKey) + keyInfoSuffix;
+   sdpcontainer::SdpMediaLine::SdpCrypto crypto;
+   if(!parseKeyParams(keyParams.c_str(), crypto))
+   {
+      return false;
+   }
+   assert(crypto.getCryptoKeyParams().size() == 1);
+   keyParam = crypto.getCryptoKeyParams().front();
+   return true;
+}
+
+// The lifetime from a line whose one key parameter ends in 'keyInfoSuffix'; the line must be valid.
+static uint64_t
+parseCryptoLifetime(const char* keyInfoSuffix)
+{
+   sdpcontainer::SdpMediaLine::SdpCrypto::SdpCryptoKeyParam keyParam;
+   bool valid = parseKeyInfo(keyInfoSuffix, keyParam);
+   assert(valid);
+   (void)valid;
+   return keyParam.getSrtpLifetime();
+}
+
+// True if a line whose one key parameter ends in 'keyInfoSuffix' is dropped as invalid.
+static bool
+keyInfoIsInvalid(const char* keyInfoSuffix)
+{
+   sdpcontainer::SdpMediaLine::SdpCrypto::SdpCryptoKeyParam keyParam;
+   return !parseKeyInfo(keyInfoSuffix, keyParam);
 }
 
 int
@@ -855,17 +915,131 @@ main(int argc, char* argv[])
       assert(parseDirection(txt, 2) == sdpcontainer::SdpMediaLine::DIRECTION_TYPE_SENDRECV);
    }
 
-   // SRTP key lifetimes.  The n of a 2^n lifetime comes from the offer: 2^0 or a huge n
-   // must not cost one multiplication per unit of n (about 2^32 of them per a=crypto line).
+   // SRTP key lifetimes (RFC 4568 6.1): a non-zero decimal number or 2^n, no more than the
+   // crypto-suite's maximum of 2^48.  A lifetime that is too large or otherwise invalid makes
+   // the whole a=crypto line invalid.  The n of a 2^n lifetime comes from the offer, so a
+   // huge n must be rejected without costing one step per unit of n.
    {
       CritLog(<< "Testing SRTP key lifetimes");
 
-      assert(parseCryptoLifetime("2^20") == 1048576);
-      assert(parseCryptoLifetime("2^31") == 2147483648u);
-      assert(parseCryptoLifetime("2^0") == 1);
-      // srtpLifetime has 32 bits, so 2^32 and above come out as 0
-      assert(parseCryptoLifetime("2^48") == 0);
-      assert(parseCryptoLifetime("2^4294967295") == 0);
+      assert(parseCryptoLifetime("") == 0);  // not given
+      assert(parseCryptoLifetime("|2^20") == 1048576);
+      assert(parseCryptoLifetime("|2^31") == 2147483648u);
+      assert(parseCryptoLifetime("|2^0") == 1);
+      assert(parseCryptoLifetime("|2^32") == UINT64_C(4294967296));
+      assert(parseCryptoLifetime("|2^47") == UINT64_C(140737488355328));
+      assert(parseCryptoLifetime("|2^48") == UINT64_C(281474976710656));
+      // Decimal form, including one at the very end of the attribute
+      assert(parseCryptoLifetime("|1048576") == 1048576);
+      assert(parseCryptoLifetime("|4294967296") == UINT64_C(4294967296));
+      assert(parseCryptoLifetime("|281474976710656") == UINT64_C(281474976710656));
+
+      // Too large
+      assert(keyInfoIsInvalid("|2^49"));
+      assert(keyInfoIsInvalid("|2^4294967295"));
+      assert(keyInfoIsInvalid("|2^99999999999"));
+      assert(keyInfoIsInvalid("|2^99999999999999999999"));  // doesn't fit in 64 bits either
+      assert(keyInfoIsInvalid("|281474976710657"));
+      assert(keyInfoIsInvalid("|99999999999999999999"));
+      // Otherwise invalid
+      assert(keyInfoIsInvalid("|0"));
+      assert(keyInfoIsInvalid("|3^20"));  // only powers of 2 may use ^
+      assert(keyInfoIsInvalid("|10^6"));
+      assert(keyInfoIsInvalid("|2^"));
+      assert(keyInfoIsInvalid("|"));
+      assert(keyInfoIsInvalid("|x"));
+   }
+
+   // MKI (RFC 4568 6.1, 9.2): mki-value ":" mki-length, the length in 1..128.  An MKI with no
+   // length makes the line invalid.
+   {
+      CritLog(<< "Testing SRTP MKI");
+
+      sdpcontainer::SdpMediaLine::SdpCrypto::SdpCryptoKeyParam keyParam;
+      assert(parseKeyInfo("|2^20|1:4", keyParam));
+      assert(keyParam.getSrtpLifetime() == 1048576);
+      assert(keyParam.getSrtpMkiValue() == 1);
+      assert(keyParam.getSrtpMkiLength() == 4);
+
+      assert(parseKeyInfo("|1048576|7:128", keyParam));
+      assert(keyParam.getSrtpLifetime() == 1048576);
+      assert(keyParam.getSrtpMkiValue() == 7);
+      assert(keyParam.getSrtpMkiLength() == 128);
+
+      // MKI with no lifetime
+      assert(parseKeyInfo("|1:4", keyParam));
+      assert(keyParam.getSrtpLifetime() == 0);
+      assert(keyParam.getSrtpMkiValue() == 1);
+      assert(keyParam.getSrtpMkiLength() == 4);
+
+      assert(keyInfoIsInvalid("|2^20|1"));     // no length
+      assert(keyInfoIsInvalid("|1048576|1"));
+      assert(keyInfoIsInvalid("|2^20|1:"));
+      assert(keyInfoIsInvalid("|2^20|1:0"));   // length out of range
+      assert(keyInfoIsInvalid("|2^20|1:129"));
+      assert(keyInfoIsInvalid("|2^49|1:4"));   // bad lifetime still counts with an MKI
+
+      // The value has to fit in mki-length bytes
+      assert(parseKeyInfo("|2^20|255:1", keyParam));
+      assert(keyParam.getSrtpMkiValue() == 255);
+      assert(keyInfoIsInvalid("|2^20|256:1"));
+      assert(parseKeyInfo("|4294967295:4", keyParam));
+      assert(keyParam.getSrtpMkiValue() == 4294967295u);
+      assert(keyInfoIsInvalid("|4294967296:4"));
+      assert(parseKeyInfo("|2^20|4294967296:5", keyParam));
+      assert(keyParam.getSrtpMkiValue() == UINT64_C(4294967296));
+      assert(keyInfoIsInvalid("|2^20|72057594037927936:7"));  // 2^56
+      assert(parseKeyInfo("|2^20|18446744073709551615:8", keyParam));
+      assert(keyParam.getSrtpMkiValue() == UINT64_C(18446744073709551615));
+      assert(keyParam.getSrtpMkiLength() == 8);
+      assert(parseKeyInfo("|2^20|18446744073709551615:128", keyParam));
+      assert(keyParam.getSrtpMkiValue() == UINT64_C(18446744073709551615));
+      assert(keyParam.getSrtpMkiLength() == 128);
+      // An MKI value that doesn't fit in 64 bits can't be stored, so the line is dropped
+      assert(keyInfoIsInvalid("|2^20|18446744073709551616:9"));
+   }
+
+   // Several key parameters, FEC_KEY, and dropping only the invalid line
+   {
+      CritLog(<< "Testing SRTP key parameter lists and FEC_KEY");
+
+      sdpcontainer::SdpMediaLine::SdpCrypto crypto;
+      Data keyParams = Data(CryptoKey) + "|2^20|1:4;" + CryptoKey + "|2^48|2:4";
+      assert(parseKeyParams(keyParams.c_str(), crypto));
+      assert(crypto.getCryptoKeyParams().size() == 2);
+      assert(crypto.getCryptoKeyParams().front().getSrtpLifetime() == 1048576);
+      assert(crypto.getCryptoKeyParams().front().getSrtpMkiValue() == 1);
+      assert(crypto.getCryptoKeyParams().back().getSrtpLifetime() == UINT64_C(281474976710656));
+      assert(crypto.getCryptoKeyParams().back().getSrtpMkiValue() == 2);
+
+      // One bad key parameter makes the whole line invalid
+      keyParams = Data(CryptoKey) + "|2^20|1:4;" + CryptoKey + "|2^49|2:4";
+      assert(!parseKeyParams(keyParams.c_str(), crypto));
+
+      // FEC_KEY uses the same format and rules (RFC 4568 6.3.5)
+      Data fecKey = Data("FEC_KEY=") + CryptoKey + "|2^48|2:4";
+      assert(parseKeyParams(CryptoKey, crypto, fecKey.c_str()));
+      assert(crypto.getSrtpFecKey().getKeyMethod() == sdpcontainer::SdpMediaLine::CRYPTO_KEY_METHOD_INLINE);
+      assert(crypto.getSrtpFecKey().getSrtpLifetime() == UINT64_C(281474976710656));
+      assert(crypto.getSrtpFecKey().getSrtpMkiValue() == 2);
+      assert(crypto.getSrtpFecKey().getSrtpMkiLength() == 4);
+      fecKey = Data("FEC_KEY=") + CryptoKey + "|2^49";
+      assert(!parseKeyParams(CryptoKey, crypto, fecKey.c_str()));
+      fecKey = Data("FEC_KEY=") + CryptoKey + "|2^20|1";
+      assert(!parseKeyParams(CryptoKey, crypto, fecKey.c_str()));
+
+      // Session parameters that end too early
+      assert(!parseKeyParams(CryptoKey, crypto, "KDR"));
+      assert(!parseKeyParams(CryptoKey, crypto, "WSH=x"));
+
+      // An invalid line is dropped but the other a=crypto lines and the SDP are kept
+      Data badLine = Data("1 AES_CM_128_HMAC_SHA1_80 ") + CryptoKey + "|2^";
+      Data goodLine = Data("2 AES_CM_128_HMAC_SHA1_32 ") + CryptoKey + "|2^20";
+      sdpcontainer::SdpMediaLine::CryptoList cryptos = parseCryptos(badLine, goodLine.c_str());
+      assert(cryptos.size() == 1);
+      assert(cryptos.front().getTag() == 2);
+      assert(cryptos.front().getSuite() == sdpcontainer::SdpMediaLine::CRYPTO_SUITE_TYPE_AES_CM_128_HMAC_SHA1_32);
+      assert(cryptos.front().getCryptoKeyParams().front().getSrtpLifetime() == 1048576);
    }
 
    CritLog(<< "SdpHelper Test Driver Finished - all tests passed");
