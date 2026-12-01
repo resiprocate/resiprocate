@@ -1,0 +1,167 @@
+// Security keeps each certificate and key in a file named after the AOR or
+// domain it belongs to.  Those names can come from the network (the Request-URI
+// of a certificate SUBSCRIBE, the domain on the WebAdmin cert page, the names
+// in a TLS peer's certificate), and '/' is legal in the user part of a SIP URI,
+// so a name must not be able to reach a file outside the certificate directory.
+
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+
+#ifdef USE_SSL
+
+#include "resip/stack/ssl/Security.hxx"
+#include "rutil/Data.hxx"
+#include "rutil/Log.hxx"
+
+#ifdef WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
+using namespace resip;
+using namespace std;
+
+static int failures = 0;
+
+static void
+check(const char* what, bool cond)
+{
+   cerr << (cond ? "ok   " : "FAIL ") << what << endl;
+   if (!cond) ++failures;
+}
+
+static void
+makeDir(const Data& dir)
+{
+#ifdef WIN32
+   _mkdir(dir.c_str());
+#else
+   mkdir(dir.c_str(), 0700);
+#endif
+}
+
+static void
+removeDir(const Data& dir)
+{
+#ifdef WIN32
+   _rmdir(dir.c_str());
+#else
+   rmdir(dir.c_str());
+#endif
+}
+
+static bool
+fileExists(const Data& name)
+{
+   std::ifstream f(name.c_str(), std::ios::binary);
+   return f.is_open();
+}
+
+int
+main(int, char**)
+{
+   Log::initialize(Log::Cout, Log::None, "testSecurityPemPath");
+
+   const Data base("testSecurityPemPath.dir/");
+   const Data certs(base + "certs/");
+   makeDir(base);
+   makeDir(certs);
+   // Where the name starts with "x/", the first path component is
+   // "user_cert_x".  Create it so that "../" resolves on POSIX too, not only
+   // on Windows, which removes "dir/.." without looking at the directory.
+   makeDir(certs + "user_cert_x");
+
+   // A certificate outside the certificate directory
+   const Data outsideAor("outside@example.org");
+   const Data outsideFile(base + "user_cert_" + outsideAor + ".pem");
+   {
+      Security writer(base, BaseSecurity::StrongestSuite);
+      writer.generateUserCert(outsideAor, 1 /* expireDays */, 1024 /* keyLen */);
+   }
+   check("control: certificate written outside the certificate directory", fileExists(outsideFile));
+
+   Security security(certs, BaseSecurity::StrongestSuite);
+
+   // Names that are a single file in the certificate directory still work
+   const Data aor("alice@example.org");
+   security.generateUserCert(aor, 1, 1024);
+   check("certificate for an ordinary AOR is written", fileExists(certs + "user_cert_" + aor + ".pem"));
+   {
+      Security reader(certs, BaseSecurity::StrongestSuite);
+      check("certificate for an ordinary AOR is read back", reader.hasUserCert(aor));
+      check("private key for an ordinary AOR is read back", reader.hasUserPrivateKey(aor));
+   }
+
+   // Reading: certs/user_cert_x/../../user_cert_outside@example.org.pem
+   check("'/' in a name does not read a certificate outside the directory",
+         !security.hasUserCert("x/../../user_cert_" + outsideAor));
+   check("'\\' in a name does not read a certificate outside the directory",
+         !security.hasUserCert("x\\..\\..\\user_cert_" + outsideAor));
+
+   // Writing: certs/user_cert_x/../../planted@example.org.pem
+   const Data planted(base + "planted@example.org.pem");
+   security.generateUserCert("x/../../planted@example.org", 1, 1024);
+   check("'/' in a name does not write a file outside the directory", !fileExists(planted));
+
+   remove(outsideFile.c_str());
+   remove((base + "user_key_" + outsideAor + ".pem").c_str());
+   remove(planted.c_str());
+   remove((certs + "user_cert_" + aor + ".pem").c_str());
+   remove((certs + "user_key_" + aor + ".pem").c_str());
+   removeDir(certs + "user_cert_x");
+   removeDir(certs);
+   removeDir(base);
+
+   cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");
+   return failures == 0 ? 0 : -1;
+}
+
+#else // USE_SSL
+
+int
+main(int, char**)
+{
+   // The certificate store is only built with SSL, so there is nothing to check.
+   return 0;
+}
+
+#endif // USE_SSL
+
+/* ====================================================================
+ *
+ * Copyright (c) 2026 Alhuda Khan
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ *
+ * 3. Neither the name of the author(s) nor the names of any contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR(S) AND CONTRIBUTORS "AS IS" AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR(S) OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ *
+ * ====================================================================
+ */
