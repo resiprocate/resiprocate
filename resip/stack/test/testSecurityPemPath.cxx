@@ -3,6 +3,9 @@
 // of a certificate SUBSCRIBE, the domain on the WebAdmin cert page, the names
 // in a TLS peer's certificate), and '/' is legal in the user part of a SIP URI,
 // so a name must not be able to reach a file outside the certificate directory.
+// Names can also contain characters Windows doesn't allow in a file name (the
+// ':' before a port or in an IPv6 address, '*' in the user part); those must
+// still be stored and found again, including by preload().
 
 #include <cstdio>
 #include <fstream>
@@ -13,7 +16,9 @@
 #include <openssl/ssl.h>
 
 #include "resip/stack/ssl/Security.hxx"
+#include "resip/stack/Uri.hxx"
 #include "rutil/Data.hxx"
+#include "rutil/FileSystem.hxx"
 #include "rutil/Log.hxx"
 
 #ifdef WIN32
@@ -63,18 +68,35 @@ fileExists(const Data& name)
    return f.is_open();
 }
 
-static const Data base("testSecurityPemPath.dir/");
+static const Data base("testSecurityPemPath.certs/");
 static const Data certs(base + "certs/");
 static const Data outsideAor("outside@example.org");
 static const Data outsideFile(base + "user_cert_" + outsideAor + ".pem");
 static const Data planted(base + "planted@example.org.pem");
 static const Data aor("alice@example.org");
+static const Data namesDir(base + "names/");
 
 // Called at the start too, so that files left by an earlier run that stopped
 // part way can't change the results
 static void
 removeTestFiles()
 {
+   try
+   {
+      FileSystem::Directory dir(namesDir);
+      for (FileSystem::Directory::iterator it = dir.begin(); it != dir.end(); ++it)
+      {
+         if (*it != "." && *it != "..")
+         {
+            remove((namesDir + *it).c_str());
+         }
+      }
+   }
+   catch (...)
+   {
+      // No directory yet
+   }
+   removeDir(namesDir);
    remove(outsideFile.c_str());
    remove((base + "user_key_" + outsideAor + ".pem").c_str());
    remove(planted.c_str());
@@ -148,6 +170,39 @@ main(int, char**)
       check("'/' in a TLS domain is refused", threw);
       check("'/' in a TLS domain does not load a certificate outside the directory",
             !domainSecurity.hasDomainCert(domain));
+   }
+
+   // Names with characters Windows doesn't allow in a file name are stored
+   // under an encoded file name there, and preload() turns it back into the
+   // name.  The certificate is stored under the AOR that generateUserCert
+   // takes from the URI.
+   makeDir(namesDir);
+   {
+      const char* names[] = { "alice@example.org:5070",
+                              "bob@[2001:db8::1]:5070",
+                              "a*b@example.org",
+                              "c%23d@example.org" };
+      Security writer(namesDir, BaseSecurity::StrongestSuite);
+      for (const char* n : names)
+      {
+         writer.generateUserCert(n, 1, 1024);
+      }
+
+      Security reader(namesDir, BaseSecurity::StrongestSuite);
+      Security preloaded(namesDir, BaseSecurity::StrongestSuite);
+      preloaded.preload();
+      for (const char* n : names)
+      {
+         const Data stored(Uri(Data("sip:") + n).getAor());
+         check((Data("certificate is read back for ") + stored).c_str(), reader.hasUserCert(stored));
+         check((Data("private key is read back for ") + stored).c_str(), reader.hasUserPrivateKey(stored));
+         // getUserCert only looks in memory, so this shows preload() found it
+         check((Data("certificate is preloaded for ") + stored).c_str(), preloaded.getUserCert(stored) != nullptr);
+      }
+#ifdef WIN32
+      check("':' is written as %3A on Windows",
+            fileExists(namesDir + "user_cert_alice@example.org%3A5070.pem"));
+#endif
    }
 
    removeTestFiles();

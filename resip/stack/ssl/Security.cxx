@@ -89,11 +89,78 @@ pemTypePrefixes(  Security::PEMType pType )
    return unknownKey;
 }
 
+// An AOR or domain can contain characters that Windows doesn't allow in a file
+// name, such as the ':' before a port or in an IPv6 address (NTFS takes it as
+// the start of an alternate data stream) or a '*' in the user part.  On Windows
+// those are written as %XX, and so is '%', so that preload() can turn the file
+// name back into the name.  Other platforms use the name as it is.
+static Data
+pemNameToFileName(const Data& name)
+{
+#ifdef WIN32
+   static const char hex[] = "0123456789ABCDEF";
+   Data fileName((Data::size_type)name.size(), Data::Preallocate);
+   for (Data::size_type i = 0; i < name.size(); ++i)
+   {
+      const unsigned char c = (unsigned char)name[i];
+      switch (c)
+      {
+         case '<': case '>': case ':': case '"': case '|': case '?': case '*': case '%':
+            break;
+         default:
+            if (c >= 0x20)
+            {
+               fileName += (char)c;
+               continue;
+            }
+            break;
+      }
+      fileName += '%';
+      fileName += hex[c >> 4];
+      fileName += hex[c & 0x0F];
+   }
+   return fileName;
+#else
+   return name;
+#endif
+}
+
+static Data
+fileNameToPEMName(const Data& fileName)
+{
+#ifdef WIN32
+   auto hexValue = [](char c) -> int
+   {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      return -1;
+   };
+   Data name((Data::size_type)fileName.size(), Data::Preallocate);
+   for (Data::size_type i = 0; i < fileName.size(); ++i)
+   {
+      if (fileName[i] == '%' && i + 2 < fileName.size() &&
+          hexValue(fileName[i + 1]) >= 0 && hexValue(fileName[i + 2]) >= 0)
+      {
+         name += (char)(hexValue(fileName[i + 1]) * 16 + hexValue(fileName[i + 2]));
+         i += 2;
+      }
+      else
+      {
+         name += fileName[i];
+      }
+   }
+   return name;
+#else
+   return fileName;
+#endif
+}
+
 static Data
 getAor(const Data& filename, const  Security::PEMType &pemType )
 {
    const Data& prefix = pemTypePrefixes( pemType );
-   return filename.substr(prefix.size(), filename.size() - prefix.size() - PEM.size());
+   return fileNameToPEMName(filename.substr(prefix.size(), filename.size() - prefix.size() - PEM.size()));
 }
 
 // Use static method and idx so it initializes on first call and after OpenSSL has performed it's initialization
@@ -493,7 +560,7 @@ Security::updateDomainCtx(SSL_CTX* ctx, const Data& domain, const Data& certific
       {
           SSL_CTX_set_default_passwd_cb_userdata(ctx, (void*)privateKeyPassPhrase.c_str()); 
       }
-      Data certFilename(certificateFilename.empty() ? mPath + pemTypePrefixes(DomainCert) + domain + PEM : certificateFilename);
+      Data certFilename(certificateFilename.empty() ? mPath + pemTypePrefixes(DomainCert) + pemNameToFileName(domain) + PEM : certificateFilename);
       if(SSL_CTX_use_certificate_chain_file(ctx, certFilename.c_str()) != 1)
       {
          ErrLog (<< "Error reading domain chain file " << certFilename);
@@ -512,7 +579,7 @@ Security::updateDomainCtx(SSL_CTX* ctx, const Data& domain, const Data& certific
          InfoLog(<< "Security::updateDomainCtx: Successfully loaded domain cert, domain=" << domain << ", filename=" <<  certFilename);
       }
 
-      Data keyFilename(privateKeyFilename.empty() ? mPath + pemTypePrefixes(DomainPrivateKey) + domain + PEM : privateKeyFilename);
+      Data keyFilename(privateKeyFilename.empty() ? mPath + pemTypePrefixes(DomainPrivateKey) + pemNameToFileName(domain) + PEM : privateKeyFilename);
       if(SSL_CTX_use_PrivateKey_file(ctx, keyFilename.c_str(), SSL_FILETYPE_PEM) != 1)
       {
          ErrLog (<< "Error reading domain private key file " << keyFilename);
@@ -542,7 +609,7 @@ void
 Security::onReadPEM(const Data& name, PEMType type, Data& buffer) const
 {
    checkPEMName(name);
-   Data filename = mPath + pemTypePrefixes(type) + name + PEM;
+   Data filename = mPath + pemTypePrefixes(type) + pemNameToFileName(name) + PEM;
 
    InfoLog (<< "Reading PEM file " << filename << " for " << name);
    // .dlb. extra copy
@@ -553,7 +620,7 @@ void
 Security::onWritePEM(const Data& name, PEMType type, const Data& buffer) const
 {
    checkPEMName(name);
-   Data filename = mPath + pemTypePrefixes(type) + name + PEM;
+   Data filename = mPath + pemTypePrefixes(type) + pemNameToFileName(name) + PEM;
    InfoLog (<< "Writing PEM file " << filename << " for " << name);
    ofstream str(filename.c_str(), ios::binary);
    if (!str)
