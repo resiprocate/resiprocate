@@ -449,12 +449,44 @@ Security::createDomainCtx(const SSL_METHOD* method, const Data& domain, const Da
    return ctx;
 }
 
+// The name (an AOR or domain, possibly taken from a request) becomes part of a
+// file name in mPath, so it must not contain anything that could take that file
+// name into another directory
+static bool
+isValidPEMName(const Data& name)
+{
+   for (Data::size_type i = 0; i < name.size(); ++i)
+   {
+      if (name[i] == '/' || name[i] == '\\' || name[i] == '\0')
+      {
+         // The name may come from a request, so escape it for the log
+         WarningLog(<< "Not using '" << name.escaped() << "' as a PEM file name");
+         return false;
+      }
+   }
+   return true;
+}
+
+static void
+checkPEMName(const Data& name)
+{
+   if (!isValidPEMName(name))
+   {
+      throw BaseSecurity::Exception("Invalid PEM file name", __FILE__,__LINE__);
+   }
+}
+
 void
 Security::updateDomainCtx(SSL_CTX* ctx, const Data& domain, const Data& certificateFilename, const Data& privateKeyFilename, const Data& privateKeyPassPhrase)
 {
    // Load domain cert chain and private key
    if(!domain.empty())
    {
+      if (certificateFilename.empty() || privateKeyFilename.empty())
+      {
+         // The domain names the default file for one or both
+         checkPEMName(domain);
+      }
       // Set Private Key PassPhrase
       SSL_CTX_set_default_passwd_cb(ctx, pem_passwd_cb);
       if(!privateKeyPassPhrase.empty())
@@ -506,22 +538,6 @@ Security::updateDomainCtx(SSL_CTX* ctx, const Data& domain, const Data& certific
    }
 }
 
-// The name (an AOR or domain, possibly taken from a request) becomes part of a
-// file name in mPath, so it must not contain anything that could take that file
-// name into another directory
-static void
-checkPEMName(const Data& name)
-{
-   for (Data::size_type i = 0; i < name.size(); ++i)
-   {
-      if (name[i] == '/' || name[i] == '\\' || name[i] == '\0')
-      {
-         ErrLog(<< "Not using '" << name << "' as a PEM file name");
-         throw BaseSecurity::Exception("Invalid PEM file name", __FILE__,__LINE__);
-      }
-   }
-}
-
 void
 Security::onReadPEM(const Data& name, PEMType type, Data& buffer) const
 {
@@ -559,8 +575,11 @@ Security::onWritePEM(const Data& name, PEMType type, const Data& buffer) const
 void
 Security::onRemovePEM(const Data& name, PEMType type) const
 {
-   resip_assert(0);
-   // TODO - should delete file 
+   // The file is left in place: the remove functions only drop the certificate
+   // or key from memory.  repro's CertServer calls them when a published
+   // certificate or key is removed or expires, and those are only held in
+   // memory (added with write=false), so a file with the same name was written
+   // by something else and is not theirs to delete.
 }
 
 void

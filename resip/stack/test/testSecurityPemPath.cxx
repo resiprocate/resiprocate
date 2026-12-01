@@ -10,6 +10,8 @@
 
 #ifdef USE_SSL
 
+#include <openssl/ssl.h>
+
 #include "resip/stack/ssl/Security.hxx"
 #include "rutil/Data.hxx"
 #include "rutil/Log.hxx"
@@ -61,23 +63,45 @@ fileExists(const Data& name)
    return f.is_open();
 }
 
+static const Data base("testSecurityPemPath.dir/");
+static const Data certs(base + "certs/");
+static const Data outsideAor("outside@example.org");
+static const Data outsideFile(base + "user_cert_" + outsideAor + ".pem");
+static const Data planted(base + "planted@example.org.pem");
+static const Data aor("alice@example.org");
+
+// Called at the start too, so that files left by an earlier run that stopped
+// part way can't change the results
+static void
+removeTestFiles()
+{
+   remove(outsideFile.c_str());
+   remove((base + "user_key_" + outsideAor + ".pem").c_str());
+   remove(planted.c_str());
+   remove((certs + "user_cert_" + aor + ".pem").c_str());
+   remove((certs + "user_key_" + aor + ".pem").c_str());
+   removeDir(certs + "user_cert_x");
+   removeDir(certs + "domain_cert_x");
+   removeDir(certs);
+   removeDir(base);
+}
+
 int
 main(int, char**)
 {
    Log::initialize(Log::Cout, Log::None, "testSecurityPemPath");
 
-   const Data base("testSecurityPemPath.dir/");
-   const Data certs(base + "certs/");
+   removeTestFiles();
    makeDir(base);
    makeDir(certs);
    // Where the name starts with "x/", the first path component is
-   // "user_cert_x".  Create it so that "../" resolves on POSIX too, not only
-   // on Windows, which removes "dir/.." without looking at the directory.
+   // "user_cert_x" (or "domain_cert_x").  Create it so that "../" resolves on
+   // POSIX too, not only on Windows, which removes "dir/.." without looking
+   // at the directory.
    makeDir(certs + "user_cert_x");
+   makeDir(certs + "domain_cert_x");
 
    // A certificate outside the certificate directory
-   const Data outsideAor("outside@example.org");
-   const Data outsideFile(base + "user_cert_" + outsideAor + ".pem");
    {
       Security writer(base, BaseSecurity::StrongestSuite);
       writer.generateUserCert(outsideAor, 1 /* expireDays */, 1024 /* keyLen */);
@@ -87,7 +111,6 @@ main(int, char**)
    Security security(certs, BaseSecurity::StrongestSuite);
 
    // Names that are a single file in the certificate directory still work
-   const Data aor("alice@example.org");
    security.generateUserCert(aor, 1, 1024);
    check("certificate for an ordinary AOR is written", fileExists(certs + "user_cert_" + aor + ".pem"));
    {
@@ -103,18 +126,31 @@ main(int, char**)
          !security.hasUserCert("x\\..\\..\\user_cert_" + outsideAor));
 
    // Writing: certs/user_cert_x/../../planted@example.org.pem
-   const Data planted(base + "planted@example.org.pem");
    security.generateUserCert("x/../../planted@example.org", 1, 1024);
    check("'/' in a name does not write a file outside the directory", !fileExists(planted));
 
-   remove(outsideFile.c_str());
-   remove((base + "user_key_" + outsideAor + ".pem").c_str());
-   remove(planted.c_str());
-   remove((certs + "user_cert_" + aor + ".pem").c_str());
-   remove((certs + "user_key_" + aor + ".pem").c_str());
-   removeDir(certs + "user_cert_x");
-   removeDir(certs);
-   removeDir(base);
+   // A TLS domain with no certificate or key file configured is loaded from
+   // certs/domain_cert_x/../../user_cert_outside@example.org.pem, the
+   // certificate outside the directory.  Loading the key from the same kind
+   // of path fails either way, but the certificate must not be loaded first.
+   {
+      const Data domain("x/../../user_cert_" + outsideAor);
+      Security domainSecurity(certs, BaseSecurity::StrongestSuite);
+      bool threw = false;
+      try
+      {
+         SSL_CTX_free(domainSecurity.createDomainCtx(TLS_method(), domain, Data::Empty, Data::Empty, Data::Empty));
+      }
+      catch (const BaseSecurity::Exception&)
+      {
+         threw = true;
+      }
+      check("'/' in a TLS domain is refused", threw);
+      check("'/' in a TLS domain does not load a certificate outside the directory",
+            !domainSecurity.hasDomainCert(domain));
+   }
+
+   removeTestFiles();
 
    cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");
    return failures == 0 ? 0 : -1;
@@ -133,6 +169,7 @@ main(int, char**)
 
 /* ====================================================================
  *
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2026 Alhuda Khan
  *
  * Redistribution and use in source and binary forms, with or without
