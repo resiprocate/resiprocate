@@ -5,6 +5,8 @@
 #include "resip/dum/DialogUsageManager.hxx"
 #include "resip/dum/InMemoryRegistrationDatabase.hxx"
 #include "resip/dum/MasterProfile.hxx"
+#include "resip/dum/Postable.hxx"
+#include "resip/dum/RegistrationPersistenceManager.hxx"
 
 namespace repro
 {
@@ -37,13 +39,20 @@ class RegistrarHandler
       virtual bool onQuery(resip::ServerRegistrationHandle, const resip::SipMessage& reg)=0;
 };
 
-class Registrar: public resip::ServerRegistrationHandler
+// Also a Postable so it can be registered with DialogUsageManager::registerForConnectionTermination:
+// when the connection of an RFC 5626 outbound flow closes, the contacts registered over that flow are
+// removed straight away, instead of lingering until a call is routed to them and fails with a 430.
+class Registrar: public resip::ServerRegistrationHandler, public resip::Postable
 {
    public:
       Registrar();
       virtual ~Registrar();
-      
+
       void setProxy(Proxy* proxy) { mProxy = proxy; }
+      void setRegistrationDatabase(resip::RegistrationPersistenceManager* db) { mRegDb = db; }
+
+      /// Receives ConnectionTerminated messages (takes ownership of the message).
+      virtual void post(resip::Message* msg);
 
       virtual void addRegistrarHandler(RegistrarHandler* handler);
 
@@ -56,6 +65,7 @@ class Registrar: public resip::ServerRegistrationHandler
    private:
       std::list<RegistrarHandler*> mRegistrarHandlers;
       Proxy* mProxy;
+      resip::RegistrationPersistenceManager* mRegDb = nullptr;
 };
 }
 #endif
@@ -63,6 +73,7 @@ class Registrar: public resip::ServerRegistrationHandler
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

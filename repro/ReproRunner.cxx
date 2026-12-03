@@ -1027,6 +1027,10 @@ ReproRunner::createDialogUsageManager()
       mDum->setServerRegistrationHandler(mRegistrar);
       mDum->setRegistrationPersistenceManager(mRegistrationPersistenceManager);
 
+      // Remove RFC 5626 outbound contacts as soon as their connection goes away
+      mRegistrar->setRegistrationDatabase(mRegistrationPersistenceManager);
+      mDum->registerForConnectionTermination(mRegistrar);
+
       // Install rules so that the registrar only gets REGISTERs
       resip::MessageFilterRule::MethodList methodList;
       methodList.push_back(resip::REGISTER);
