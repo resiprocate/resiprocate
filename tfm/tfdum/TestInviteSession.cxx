@@ -192,7 +192,7 @@ TestServerInviteSession::isMyEvent(Event* e)
    ServerInviteEvent* server = dynamic_cast<ServerInviteEvent*>(e);
    if (server)
    {
-      if (mHandle.isValid())
+      if (isBound(mHandle))
       {
          StackLog(<< "My handle id: " << mHandle.getId() << " " 
                  << "Compared handle id: " << server->getHandle().getId() << " " << *e);
@@ -208,7 +208,7 @@ TestServerInviteSession::isMyEvent(Event* e)
    InviteEvent* inv = dynamic_cast<InviteEvent*>(e);
    if (inv)
    {
-      if (mHandle.isValid())
+      if (isBound(mHandle))
       {
          StackLog(<< "My handle id: " << mSessionHandle.getId() << " " 
                  << "Compared handle id: " << inv->getHandle().getId() << " " << *e);

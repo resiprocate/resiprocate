@@ -39,7 +39,7 @@ TestClientPagerMessage::isMyEvent(Event* e)
    ClientPagerMessageEvent* sub = dynamic_cast<ClientPagerMessageEvent*>(e);
    if (sub)
    {
-      if (mHandle.isValid())
+      if (isBound(mHandle))
       {
          StackLog(<< "My handle id: " << mHandle.getId() << " " 
                  << "Compared handle id: " << sub->getHandle().getId() << " " << *e);

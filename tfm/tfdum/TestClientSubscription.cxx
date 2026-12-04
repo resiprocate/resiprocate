@@ -57,7 +57,7 @@ TestClientSubscription::isMyEvent(Event* e)
    ClientSubscriptionEvent* sub = dynamic_cast<ClientSubscriptionEvent*>(e);
    if (sub)
    {
-      if (mHandle.isValid())
+      if (isBound(mHandle))
       {
          StackLog(<< "My handle id: " << mHandle.getId() << " " 
                  << "Compared handle id: " << sub->getHandle().getId() << " " << *e);

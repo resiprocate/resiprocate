@@ -60,7 +60,7 @@ TestServerPagerMessage::isMyEvent(Event* e)
    ServerPagerMessageEvent* sub = dynamic_cast<ServerPagerMessageEvent*>(e);
    if (sub)
    {
-      if (mHandle.isValid())
+      if (isBound(mHandle))
       {
          DebugLog(<< "My handle id: " << mHandle.getId() << " " 
                  << "Compared handle id: " << sub->getHandle().getId() << " " << *e);

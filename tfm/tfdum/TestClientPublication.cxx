@@ -55,7 +55,7 @@ TestClientPublication::isMyEvent(Event* e)
    ClientPublicationEvent* sub = dynamic_cast<ClientPublicationEvent*>(e);
    if (sub)
    {
-      if (mHandle.isValid())
+      if (isBound(mHandle))
       {
          StackLog(<< "My handle id: " << mHandle.getId() << " " 
                  << "Compared handle id: " << sub->getHandle().getId() << " " << *e);
