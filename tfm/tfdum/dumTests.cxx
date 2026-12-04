@@ -7317,8 +7317,11 @@ class DumTestCase : public DumFixture
              jason->expect(Invite_NewServerSession, uas, *TestEndPoint::AlwaysTruePred, WaitForCommand, uas.noAction()),
              uas.expect(Invite_Offer, *TestEndPoint::AlwaysTruePred, WaitForCommand, chain(uas.provideAnswer(*standardAnswer), uas.provisional(183, true))),
              sheila->expect(INVITE/183, from(jason->getInstanceId()), WaitForCommand, sheila->prack()),
-             And(Sub(sheila->expect(PRACK/200, from(jason->getInstanceId()), WaitForCommand, sheila->noAction())),
-                 Sub(uas.expect(Invite_Prack, *TestEndPoint::AlwaysTruePred, WaitForCommand, uas.accept()))),
+             // Accept once the PRACK/200 is in: accepting on Invite_Prack can report Connected before the
+             // PRACK/200 gets here.  DUM reports Invite_Prack before it returns to the driver thread that
+             // reads sheila's socket, so Invite_Prack always comes first.
+             And(Sub(sheila->expect(PRACK/200, from(jason->getInstanceId()), WaitForCommand, uas.accept())),
+                 Sub(uas.expect(Invite_Prack, *TestEndPoint::AlwaysTruePred, WaitForCommand, uas.noAction()))),
              And(Sub(uas.expect(Invite_Connected, *TestEndPoint::AlwaysTruePred, WaitForCommand, uas.noAction())),
                  Sub(sheila->expect(INVITE/200, from(jason->getInstanceId()), WaitForResponse,
                                     chain(sheila->ack(), sheila->pause(100), sheila->prack())))),
