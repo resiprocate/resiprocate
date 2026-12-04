@@ -211,6 +211,11 @@ TestSipEndPoint::clean()
    }
    mDialogs.clear();
    mLastMessage.reset();
+   {
+      std::lock_guard<std::mutex> callIdsLock(mCallIdsMutex);
+      mEarlierTestsCallIds.insert(mCallIdsThisTest.begin(), mCallIdsThisTest.end());
+      mCallIdsThisTest.clear();
+   }
 #ifdef RTP_ON
    delete mRtpSession;
    mRtpSession = 0;
@@ -230,9 +235,48 @@ TestSipEndPoint::setTransport(Transport* transport)
    }
 }
 
-void 
+void
+TestSipEndPoint::recordCallId(const SipMessage& msg)
+{
+   try
+   {
+      if (msg.exists(h_CallId))
+      {
+         const Data callId = msg.header(h_CallId).value();
+         std::lock_guard<std::mutex> callIdsLock(mCallIdsMutex);
+         mCallIdsThisTest.insert(callId);
+      }
+   }
+   catch (const BaseException&)
+   {
+      // a test may send or receive a malformed Call-ID on purpose: nothing to record
+   }
+}
+
+bool
+TestSipEndPoint::isFromEarlierTest(const SipMessage& msg)
+{
+   try
+   {
+      if (msg.exists(h_CallId))
+      {
+         const Data callId = msg.header(h_CallId).value();
+         std::lock_guard<std::mutex> callIdsLock(mCallIdsMutex);
+         return mEarlierTestsCallIds.count(callId) != 0 && mCallIdsThisTest.count(callId) == 0;
+      }
+   }
+   catch (const BaseException&)
+   {
+      // a malformed Call-ID is the running test's business
+   }
+   return false;
+}
+
+void
 TestSipEndPoint::send(const std::shared_ptr<SipMessage>& msg, RawConditionerFn func)
 {
+   recordCallId(*msg);
+
    const Tuple* useTuple = 0;
 
    Uri uri;
@@ -4068,8 +4112,17 @@ TestSipEndPoint::handleEvent(std::shared_ptr<Event> event)
    std::shared_ptr<SipEvent> sipEvent = std::dynamic_pointer_cast<SipEvent>(event);
    resip_assert(sipEvent);
    std::shared_ptr<SipMessage> msg = sipEvent->getMessage();
+
+   // Drop messages from a call an earlier test left behind (see clean()).
+   if (isFromEarlierTest(*msg))
+   {
+      InfoLog(<< getContact() << " is dropping a message from a call an earlier test left behind: " << msg->brief());
+      return;
+   }
+   recordCallId(*msg);
+
    mLastMessage = msg;
-   
+
    DebugLog(<< getContact() << " is handling: " << *msg);
    if (msg->isResponse())
    {

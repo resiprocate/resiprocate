@@ -1243,7 +1243,19 @@ class TestSipEndPoint : public TestEndPoint, public TransportDriver::Client
       ReceivedPublishList mPublishReceived;
       RequestMap mRequests;
       resip::RAckCategory mRelRespInfo;
-      
+
+      // A test that fails part way through can leave a call up in the UA or proxy at the other end, which can
+      // still send (or retransmit) a request or response, such as a BYE when its 2xx is never ACKed.  It
+      // would go to whichever test is running by then and fail it.  The Call-IDs this endpoint sends or
+      // receives are recorded per test, clean() marks them as earlier tests' Call-IDs, and handleEvent()
+      // drops messages with those.  Call-IDs are random per call, so a later test never uses one again.
+      // mCallIdsMutex guards only these two sets, and is never held while taking another lock.
+      void recordCallId(const resip::SipMessage& msg);
+      bool isFromEarlierTest(const resip::SipMessage& msg);
+      std::mutex mCallIdsMutex;
+      std::set<resip::Data> mCallIdsThisTest;
+      std::set<resip::Data> mEarlierTestsCallIds;
+
       static std::shared_ptr<resip::SipMessage> nil;
 
       // disabled
