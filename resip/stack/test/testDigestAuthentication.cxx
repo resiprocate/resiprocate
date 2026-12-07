@@ -20,6 +20,7 @@
 #include "resip/stack/Uri.hxx"
 #include "resip/stack/Helper.hxx"
 #include "resip/stack/OctetContents.hxx"
+#include "resip/stack/PlainContents.hxx"
 #include "resip/stack/test/TestSupport.hxx"
 #include "rutil/Timer.hxx"
 #include "rutil/DataStream.hxx"
@@ -136,6 +137,45 @@ main(int arc, char** argv)
       assert(challenge->header(h_WWWAuthenticates).back().param(p_algorithm) == "SHA-512-256");
       assert(challenge->header(h_WWWAuthenticates).back().param(p_stale) == "true");
       assert(challenge->header(h_WWWAuthenticates).back().scheme() == "Digest");
+
+      // The qop each ChallengeQop offers, and the useAuth flag of the bool forms
+      struct QopCase { Helper::ChallengeQop qop; const char* qopOptions; };
+      const QopCase qopCases[] =
+      {
+         { Helper::ChallengeQop::None, 0 },
+         { Helper::ChallengeQop::Auth, "auth" },
+         { Helper::ChallengeQop::AuthAndAuthInt, "auth,auth-int" }
+      };
+      for (const QopCase& c : qopCases)
+      {
+         unique_ptr<SipMessage> www(Helper::makeWWWChallenge(*request, realm, c.qop));
+         unique_ptr<SipMessage> proxy(Helper::makeProxyChallenge(*request, realm, c.qop, false /* stale? */,
+                                                                 std::vector<DigestType>{ MD5, SHA256 }));
+         assert(www->header(h_StatusLine).responseCode() == 401);
+         assert(proxy->header(h_StatusLine).responseCode() == 407);
+         assert(proxy->header(h_ProxyAuthenticates).size() == 2);
+         const Auth* challenges[] = { &www->header(h_WWWAuthenticates).front(),
+                                      &proxy->header(h_ProxyAuthenticates).front(),
+                                      &proxy->header(h_ProxyAuthenticates).back() };
+         for (const Auth* auth : challenges)
+         {
+            if (c.qopOptions)
+            {
+               assert(auth->param(p_qopOptions) == c.qopOptions);
+            }
+            else
+            {
+               assert(!auth->exists(p_qopOptions));
+            }
+         }
+      }
+      unique_ptr<SipMessage> useAuth(Helper::makeProxyChallenge(*request, realm, true /* useAuth? */));
+      assert(useAuth->header(h_ProxyAuthenticates).front().param(p_qopOptions) == "auth,auth-int");
+      unique_ptr<SipMessage> noAuth(Helper::makeProxyChallenge(*request, realm, false /* useAuth? */));
+      assert(!noAuth->header(h_ProxyAuthenticates).front().exists(p_qopOptions));
+      unique_ptr<SipMessage> defaults(Helper::makeProxyChallenge(*request, realm));
+      assert(defaults->header(h_ProxyAuthenticates).front().param(p_qopOptions) == "auth,auth-int");
+      cerr << "makeChallenge qop modes passed" << endl;
    }
 
    // Test Helper::qopOption
@@ -151,9 +191,9 @@ main(int arc, char** argv)
       auth.param(p_qopOptions) = "auth-int";
       assert(Helper::qopOption(auth) == "auth-int");
       auth.param(p_qopOptions) = "auth,auth-int";
-      assert(Helper::qopOption(auth) == "auth-int");
+      assert(Helper::qopOption(auth) == "auth"); // auth is preferred over auth-int
       auth.param(p_qopOptions) = "auth-int,auth";
-      assert(Helper::qopOption(auth) == "auth-int");
+      assert(Helper::qopOption(auth) == "auth");
       auth.param(p_qopOptions) = "a,auth,b,c";
       assert(Helper::qopOption(auth) == "auth");
       auth.param(p_qopOptions) = " a,auth,b,c ";
@@ -161,6 +201,8 @@ main(int arc, char** argv)
       auth.param(p_qopOptions) = " auth,b,c "; // We only tolerate whitespace before first item
       assert(Helper::qopOption(auth) == "auth");
       auth.param(p_qopOptions) = "auth,auth-int,auth";
+      assert(Helper::qopOption(auth) == "auth");
+      auth.param(p_qopOptions) = "a,auth-int,b";
       assert(Helper::qopOption(auth) == "auth-int");
    }
 
@@ -617,7 +659,7 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       const Auth& auth = request->header(h_ProxyAuthorizations).front();
       
       assert(auth.exists(p_qop));
-      assert(auth.param(p_qop) == "auth-int");
+      assert(auth.param(p_qop) == "auth"); // auth is preferred when auth-int is also offered
       assert(auth.param(p_nc) == "0000000a");
       assert(auth.param(p_username) == "bob");
       assert(auth.param(p_uri) == "sip:bob@biloxi.com");
@@ -630,7 +672,7 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       assert(nc == 10);
       assert(nonceCountString == "0000000a");
       assert(makeChallengeResponseAuth.exists(p_qop));
-      assert(makeChallengeResponseAuth.param(p_qop) == "auth-int");
+      assert(makeChallengeResponseAuth.param(p_qop) == "auth");
       assert(makeChallengeResponseAuth.param(p_username) == username);
       assert(makeChallengeResponseAuth.param(p_realm) == realm);
       assert(makeChallengeResponseAuth.param(p_uri) == "sip:bob@biloxi.com");
@@ -692,8 +734,9 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       Data realm = "localhost";
       unique_ptr<SipMessage> challenge(Helper::makeProxyChallenge(*request, realm, true /* useAuth? */));
 
-      // Use fixed nonce for test vector
+      // Use fixed nonce for test vector, and offer only auth-int so the client uses it
       challenge->header(h_ProxyAuthenticates).front().param(p_nonce) = "1627567:31f7bffca3fc119082ad0750f496a4f8";
+      challenge->header(h_ProxyAuthenticates).front().param(p_qopOptions) = "auth-int";
       cout << "MD5/Auth(known response) Challenge:\n" << *challenge << endl;
 
       assert(challenge->exists(h_ProxyAuthenticates));
@@ -873,8 +916,9 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       Data realm = "localhost";
       unique_ptr<SipMessage> challenge(Helper::makeProxyChallenge(*request, realm, true /* useAuth? */, false /* stale? */, std::vector<DigestType>{SHA256}));
 
-      // Use fixed nonce for test vector
+      // Use fixed nonce for test vector, and offer only auth-int so the client uses it
       challenge->header(h_ProxyAuthenticates).front().param(p_nonce) = "1627567:31f7bffca3fc119082ad0750f496a4f8";
+      challenge->header(h_ProxyAuthenticates).front().param(p_qopOptions) = "auth-int";
       cout << "SHA256/Auth(known response) Challenge:\n" << *challenge << endl;
 
       assert(challenge->exists(h_ProxyAuthenticates));
@@ -1053,8 +1097,9 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       Data realm = "localhost";
       unique_ptr<SipMessage> challenge(Helper::makeProxyChallenge(*request, realm, true /* useAuth? */, false /* stale? */, std::vector<DigestType>{SHA512_256}));
 
-      // Use fixed nonce for test vector
+      // Use fixed nonce for test vector, and offer only auth-int so the client uses it
       challenge->header(h_ProxyAuthenticates).front().param(p_nonce) = "1627567:31f7bffca3fc119082ad0750f496a4f8";
+      challenge->header(h_ProxyAuthenticates).front().param(p_qopOptions) = "auth-int";
       cout << "SHA512-256/Auth(known response) Challenge:\n" << *challenge << endl;
 
       assert(challenge->exists(h_ProxyAuthenticates));
@@ -1518,6 +1563,177 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       }
       cerr << "MD5-only A1 skips SHA-256 credentials" << endl;
 #endif
+   }
+
+   // Known qop=auth vector:  the response does not cover the body.
+   //    HA1  = MD5(bob:localhost:secret) = 50241c3d4a9d6922e84d3e9434ab8bf8
+   //    HA2  = MD5(INVITE:sip:bob@biloxi.com) = 13a14a3eb5e2c24732a1a04fff543e92
+   //    response = MD5(HA1:1627567:31f7bffca3fc119082ad0750f496a4f8:00000009:366fead6:auth:HA2)
+   {
+      const OctetContents body(Data("v=0\r\n"));
+      for (const Contents* entity : { (const Contents*)0, (const Contents*)&body })
+      {
+         assert(Helper::makeResponseDigest("bob", "secret", "localhost", "INVITE", "sip:bob@biloxi.com",
+                                           "1627567:31f7bffca3fc119082ad0750f496a4f8", "auth", "366fead6",
+                                           "00000009", entity) == "6031bd4b9d7ac2d317d52004ec8d51a1");
+      }
+   }
+
+   // Known qop=auth-int vector for a request with no body:  H(entity-body) is
+   // the hash of the empty string.
+   //    HA2  = MD5(REGISTER:sip:biloxi.com:d41d8cd98f00b204e9800998ecf8427e) = 5472ab4661e90c7a6666641684c0666a
+   //    response = MD5(HA1:1627567:31f7bffca3fc119082ad0750f496a4f8:00000001:366fead6:auth-int:HA2)
+   {
+      Data txt("REGISTER sip:biloxi.com SIP/2.0\r\n"
+               "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKnashds7\r\n"
+               "To: Bob <sip:bob@biloxi.com>\r\n"
+               "From: Bob <sip:bob@biloxi.com>;tag=456248\r\n"
+               "Call-ID: 843817637684230@998sdasdh09\r\n"
+               "CSeq: 1826 REGISTER\r\n"
+               "Max-Forwards: 70\r\n"
+               "Contact: <sip:bob@192.0.2.4>\r\n"
+               "Content-Length: 0\r\n"
+               "\r\n");
+
+      const Data realm("localhost");
+      const Data username("bob");
+      const Data password("secret");
+      const Data cnonce("366fead6");
+      const Data passwordResipA1 = Helper::createResipA1HashString(username, realm, password);
+
+      assert(Helper::makeResponseDigest(username, password, realm, "REGISTER", "sip:biloxi.com",
+                                        "1627567:31f7bffca3fc119082ad0750f496a4f8", "auth-int", cnonce,
+                                        "00000001", 0) == "388a4258f1ebb7b6a5cdbccca484c72a");
+
+      // The client side gives the same response, and the server accepts it with a real nonce
+      for (bool fixedNonce : { true, false })
+      {
+         unique_ptr<SipMessage> request(TestSupport::makeMessage(txt));
+         unique_ptr<SipMessage> challenge(Helper::makeWWWChallenge(*request, realm, Helper::ChallengeQop::AuthAndAuthInt));
+         challenge->header(h_WWWAuthenticates).front().param(p_qopOptions) = "auth-int";
+         if (fixedNonce)
+         {
+            challenge->header(h_WWWAuthenticates).front().param(p_nonce) = "1627567:31f7bffca3fc119082ad0750f496a4f8";
+         }
+         unsigned int nc = 0;
+         Helper::addAuthorization(*request, *challenge, username, password, cnonce, nc);
+         const Auth& auth = request->header(h_Authorizations).front();
+         assert(auth.param(p_qop) == "auth-int");
+         assert(auth.param(p_nc) == "00000001");
+         if (fixedNonce)
+         {
+            assert(auth.param(p_response) == "388a4258f1ebb7b6a5cdbccca484c72a");
+         }
+         else
+         {
+            assert(Helper::authenticateRequest(*request, realm, password) == Helper::Authenticated);
+            assert(Helper::authenticateRequestWithA1(*request, realm, passwordResipA1) == Helper::Authenticated);
+            assert(Helper::advancedAuthenticateRequest(*request, realm, passwordResipA1, 0, false /* proxyAuthorization? */).first == Helper::Authenticated);
+         }
+      }
+      cerr << "auth-int with no body passed" << endl;
+   }
+
+   // qop=auth-int covers the body:  the server accepts the credentials for the
+   // body that was signed, and rejects them once something on the path has
+   // rewritten the SDP.  qop=auth credentials still pass.
+   {
+      Data txt("INVITE sip:bob@biloxi.com SIP/2.0\r\n"
+               "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKnashds8\r\n"
+               "To: Bob <sip:bob@biloxi.com>\r\n"
+               "From: Alice <sip:alice@atlanta.com>;tag=1928301774\r\n"
+               "Call-ID: a84b4c76e66710\r\n"
+               "CSeq: 314159 INVITE\r\n"
+               "Max-Forwards: 70\r\n"
+               "Contact: <sip:alice@pc33.atlanta.com>\r\n"
+               "Content-Type: application/sdp\r\n"
+               "Content-Length: 150\r\n"
+               "\r\n"
+               "v=0\r\n"
+               "o=alice 53655765 2353687637 IN IP4 pc33.atlanta.com\r\n"
+               "s=-\r\n"
+               "c=IN IP4 pc33.atlanta.com\r\n"
+               "t=0 0\r\n"
+               "m=audio 3456 RTP/AVP 0 1 3 99\r\n"
+               "a=rtpmap:0 PCMU/8000\r\n");
+
+      const Data realm("localhost");
+      const Data username("alice");
+      const Data password("secret");
+      const Data cnonce("0a4f113b");
+      const Data passwordResipA1 = Helper::createResipA1HashString(username, realm, password);
+
+      for (const Data& qop : { Data("auth-int"), Data("auth") })
+      {
+         unique_ptr<SipMessage> request(TestSupport::makeMessage(txt));
+         unique_ptr<SipMessage> challenge(Helper::makeProxyChallenge(*request, realm, Helper::ChallengeQop::AuthAndAuthInt));
+         challenge->header(h_ProxyAuthenticates).front().param(p_qopOptions) = qop;
+         unsigned int nc = 0;
+         Helper::addAuthorization(*request, *challenge, username, password, cnonce, nc);
+         assert(request->header(h_ProxyAuthorizations).front().param(p_qop) == qop);
+
+         // As the server receives it, unchanged
+         Data wire;
+         {
+            DataStream ds(wire);
+            request->encode(ds);
+         }
+         unique_ptr<SipMessage> received(TestSupport::makeMessage(wire));
+         assert(Helper::authenticateRequest(*received, realm, password) == Helper::Authenticated);
+         assert(Helper::authenticateRequestWithA1(*received, realm, passwordResipA1) == Helper::Authenticated);
+         assert(Helper::advancedAuthenticateRequest(*received, realm, passwordResipA1).first == Helper::Authenticated);
+
+         // As the server receives it after the RTP port in the SDP was rewritten
+         Data rewritten(wire);
+         assert(rewritten.replace("m=audio 3456 ", "m=audio 4456 ") == 1);
+         unique_ptr<SipMessage> modified(TestSupport::makeMessage(rewritten));
+         const Helper::AuthResult expected = qop == "auth-int" ? Helper::Failed : Helper::Authenticated;
+         assert(Helper::authenticateRequest(*modified, realm, password) == expected);
+         assert(Helper::authenticateRequestWithA1(*modified, realm, passwordResipA1) == expected);
+         assert(Helper::advancedAuthenticateRequest(*modified, realm, passwordResipA1).first == expected);
+      }
+      cerr << "auth-int body integrity passed" << endl;
+   }
+
+   // A body the client set with setContents(), rather than one it received,
+   // is hashed as it is encoded on the wire.
+   {
+      Data txt("MESSAGE sip:bob@biloxi.com SIP/2.0\r\n"
+               "Via: SIP/2.0/TCP pc33.atlanta.com;branch=z9hG4bKnashds9\r\n"
+               "To: Bob <sip:bob@biloxi.com>\r\n"
+               "From: Alice <sip:alice@atlanta.com>;tag=49583\r\n"
+               "Call-ID: asd88asd77a@1.2.3.4\r\n"
+               "CSeq: 1 MESSAGE\r\n"
+               "Max-Forwards: 70\r\n"
+               "Content-Length: 0\r\n"
+               "\r\n");
+
+      const Data realm("localhost");
+      const Data username("alice");
+      const Data password("secret");
+
+      unique_ptr<SipMessage> request(TestSupport::makeMessage(txt));
+      PlainContents text(Data("Watson, come here.\r\nI want to see you.\r\n"));
+      request->setContents(&text);
+
+      unique_ptr<SipMessage> challenge(Helper::makeProxyChallenge(*request, realm, Helper::ChallengeQop::AuthAndAuthInt));
+      challenge->header(h_ProxyAuthenticates).front().param(p_qopOptions) = "auth-int";
+      unsigned int nc = 0;
+      Helper::addAuthorization(*request, *challenge, username, password, "1b2c3d4e", nc);
+      assert(request->header(h_ProxyAuthorizations).front().param(p_qop) == "auth-int");
+
+      // The sender can check its own credentials before the body is encoded
+      assert(Helper::authenticateRequest(*request, realm, password) == Helper::Authenticated);
+
+      Data wire;
+      {
+         DataStream ds(wire);
+         request->encode(ds);
+      }
+      unique_ptr<SipMessage> received(TestSupport::makeMessage(wire));
+      assert(received->getRawBody().getLength() == text.getBodyData().size());
+      assert(Helper::authenticateRequest(*received, realm, password) == Helper::Authenticated);
+      cerr << "auth-int over an encoded body passed" << endl;
    }
 
    cerr << "ALL OK" << endl;

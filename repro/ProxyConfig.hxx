@@ -4,6 +4,7 @@
 #include <map>
 #include "repro/AbstractDb.hxx"
 #include "repro/Store.hxx"
+#include <resip/stack/Helper.hxx>
 #include <resip/stack/SipConfigParse.hxx>
 #include <resip/stack/Uri.hxx>
 #include <rutil/Data.hxx>
@@ -24,6 +25,9 @@ public:
 
    virtual AbstractDb *getDatabase(int configIndex) { return 0; }
 
+   // The qop values digest challenges offer, from DisableQop and DisableAuthInt
+   resip::Helper::ChallengeQop getChallengeQop() const;
+
 protected:
 
    // Database Store
@@ -37,6 +41,7 @@ protected:
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

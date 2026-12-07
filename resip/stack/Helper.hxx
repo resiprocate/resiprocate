@@ -448,25 +448,33 @@ class Helper
                                                                      int expiresDelta = 0,
                                                                      bool proxyAuthorization = true);
 
+      // The qop values a digest challenge offers (RFC 3261 22.4, RFC 2617 3.2.1)
+      enum class ChallengeQop
+      {
+         None,           // no qop parameter: RFC 2069 digest, without cnonce or nonce count
+         Auth,           // qop="auth"
+         AuthAndAuthInt  // qop="auth,auth-int"
+      };
+
       // create a 407 response with Proxy-Authenticate header filled in
-      static SipMessage* makeProxyChallenge(const SipMessage& request, 
+      static SipMessage* makeProxyChallenge(const SipMessage& request,
                                             const Data& realm,
-                                            bool useAuth = true,
+                                            ChallengeQop qop,
                                             bool stale = false,
                                             const std::vector<DigestType>& digestTypes = std::vector<DigestType>());
 
       // create a 401 response with WWW-Authenticate header filled in
-      static SipMessage* makeWWWChallenge(const SipMessage& request, 
+      static SipMessage* makeWWWChallenge(const SipMessage& request,
                                           const Data& realm,
-                                          bool useAuth = true,
+                                          ChallengeQop qop,
                                           bool stale = false,
                                           const std::vector<DigestType>& digestTypes = std::vector<DigestType>());
 
-      // create a 401 or 407 response with Proxy-Authenticate or Authenticate header 
+      // create a 401 or 407 response with Proxy-Authenticate or Authenticate header
       // filled in
-      static SipMessage* makeChallenge(const SipMessage& request, 
+      static SipMessage* makeChallenge(const SipMessage& request,
                                        const Data& realm,
-                                       bool useAuth = true,
+                                       ChallengeQop qop,
                                        bool stale = false,
                                        bool proxy = false,
                                        const std::vector<DigestType>& digestTypes = std::vector<DigestType>());
@@ -475,11 +483,50 @@ class Helper
       static void addChallenge(SipMessage& response,
                                const SipMessage& request,
                                const Data& realm,
+                               ChallengeQop qop,
+                               bool stale = false,
+                               bool proxy = false,
+                               DigestType digestType = MD5);
+
+      // The forms below take useAuth in place of a ChallengeQop:  true offers
+      // qop="auth,auth-int" (ChallengeQop::AuthAndAuthInt), false offers no qop
+      // (ChallengeQop::None).
+      static SipMessage* makeProxyChallenge(const SipMessage& request,
+                                            const Data& realm,
+                                            bool useAuth = true,
+                                            bool stale = false,
+                                            const std::vector<DigestType>& digestTypes = std::vector<DigestType>());
+
+      static SipMessage* makeWWWChallenge(const SipMessage& request,
+                                          const Data& realm,
+                                          bool useAuth = true,
+                                          bool stale = false,
+                                          const std::vector<DigestType>& digestTypes = std::vector<DigestType>());
+
+      static SipMessage* makeChallenge(const SipMessage& request,
+                                       const Data& realm,
+                                       bool useAuth = true,
+                                       bool stale = false,
+                                       bool proxy = false,
+                                       const std::vector<DigestType>& digestTypes = std::vector<DigestType>());
+
+      static void addChallenge(SipMessage& response,
+                               const SipMessage& request,
+                               const Data& realm,
                                bool useAuth = true,
                                bool stale = false,
                                bool proxy = false,
                                DigestType digestType = MD5);
 
+      // Maps the legacy useAuth / useAuthInt flag:  true offers auth and auth-int,
+      // false offers no qop.
+      static ChallengeQop challengeQopFromUseAuthInt(bool useAuthInt)
+      {
+         return useAuthInt ? ChallengeQop::AuthAndAuthInt : ChallengeQop::None;
+      }
+
+      // The qop a client uses to answer challenge:  "auth" when it is offered,
+      // otherwise "auth-int" when that is offered, otherwise empty (no qop).
       static Data qopOption(const Auth& challenge);
       static void updateNonceCount(unsigned int& nonceCount, Data& nonceCountString);
 

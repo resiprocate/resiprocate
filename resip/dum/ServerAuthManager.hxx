@@ -7,6 +7,7 @@
 #include "rutil/AsyncBool.hxx"
 #include "rutil/DigestStream.hxx"
 #include "resip/stack/Auth.hxx"
+#include "resip/stack/Helper.hxx"
 #include "resip/stack/SipMessage.hxx"
 #include "DumFeature.hxx"
 
@@ -65,7 +66,11 @@ class ServerAuthManager : public DumFeature
                                      const Auth& auth, // the auth line we have chosen to authenticate against
                                      const Data& transactionToken ) = 0;
       
+      // useAuthInt() true offers qop="auth,auth-int", false offers no qop.  To
+      // offer qop="auth" alone, override challengeQop() instead.
       virtual bool useAuthInt() const;
+      // The qop values challenges offer.  The default follows useAuthInt().
+      virtual Helper::ChallengeQop challengeQop() const;
       virtual bool proxyAuthenticationMode() const;
       virtual bool rejectBadNonces() const;
       

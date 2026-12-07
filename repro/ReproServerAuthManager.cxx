@@ -17,7 +17,7 @@ using namespace repro;
 ReproServerAuthManager::ReproServerAuthManager(DialogUsageManager& dum,
                                                Dispatcher* authRequestDispatcher,
                                                AclStore& aclDb,
-                                               bool useAuthInt,
+                                               Helper::ChallengeQop challengeQop,
                                                bool rejectBadNonces,
                                                bool challengeThirdParties,
                                                const Data& staticRealm,
@@ -26,8 +26,21 @@ ReproServerAuthManager::ReproServerAuthManager(DialogUsageManager& dum,
    mDum(dum),
    mAuthRequestDispatcher(authRequestDispatcher),
    mAclDb(aclDb),
-   mUseAuthInt(useAuthInt),
+   mChallengeQop(challengeQop),
    mRejectBadNonces(rejectBadNonces)
+{
+}
+
+ReproServerAuthManager::ReproServerAuthManager(DialogUsageManager& dum,
+                                               Dispatcher* authRequestDispatcher,
+                                               AclStore& aclDb,
+                                               bool useAuthInt,
+                                               bool rejectBadNonces,
+                                               bool challengeThirdParties,
+                                               const Data& staticRealm,
+                                               const std::vector<DigestType>& challengeDigestTypes):
+   ReproServerAuthManager(dum, authRequestDispatcher, aclDb, Helper::challengeQopFromUseAuthInt(useAuthInt),
+                          rejectBadNonces, challengeThirdParties, staticRealm, challengeDigestTypes)
 {
 }
 
@@ -38,7 +51,13 @@ ReproServerAuthManager::~ReproServerAuthManager()
 bool 
 ReproServerAuthManager::useAuthInt() const
 {
-   return mUseAuthInt;
+   return mChallengeQop == Helper::ChallengeQop::AuthAndAuthInt;
+}
+
+Helper::ChallengeQop
+ReproServerAuthManager::challengeQop() const
+{
+   return mChallengeQop;
 }
 
 bool

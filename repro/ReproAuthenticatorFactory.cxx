@@ -194,7 +194,7 @@ ReproAuthenticatorFactory::getServerAuthManager()
          mServerAuthManager.reset(new ReproServerAuthManager(*mDum,
                                   getDispatcher(),
                                   mProxyConfig.getDataStore()->mAclStore,
-                                  !mProxyConfig.getConfigBool("DisableAuthInt", false) /*useAuthInt*/,
+                                  mProxyConfig.getChallengeQop(),
                                   mProxyConfig.getConfigBool("RejectBadNonces", false),
                                   mDigestChallengeThirdParties,
                                   mStaticRealm,

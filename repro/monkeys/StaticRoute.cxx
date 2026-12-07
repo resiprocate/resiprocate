@@ -26,7 +26,7 @@ StaticRoute::StaticRoute(ProxyConfig& config) :
    mNoChallenge(config.getConfigBool("DisableAuth", false) || !config.getConfigBool("ChallengeThirdPartiesCallingLocalDomains", true)),
    mParallelForkStaticRoutes(config.getConfigBool("ParallelForkStaticRoutes", false)),
    mContinueProcessingAfterRoutesFound(config.getConfigBool("ContinueProcessingAfterRoutesFound", false)),
-   mUseAuthInt(!config.getConfigBool("DisableAuthInt", false))
+   mChallengeQop(config.getChallengeQop())
 {
    std::vector<resip::Data> digestTypeStrings;
    if (config.getConfigValue("DigestChallengeAlgorithms", digestTypeStrings))
@@ -142,7 +142,7 @@ StaticRoute::challengeRequest(repro::RequestContext &rc, resip::Data &realm)
 {
    SipMessage& sipMessage = rc.getOriginalRequest();
 
-   SipMessage *challenge = Helper::makeProxyChallenge(sipMessage, realm, mUseAuthInt /*auth-int*/, false /*stale*/, mChallengeDigestTypes);
+   SipMessage *challenge = Helper::makeProxyChallenge(sipMessage, realm, mChallengeQop, false /*stale*/, mChallengeDigestTypes);
    rc.sendResponse(*challenge);
 
    delete challenge;

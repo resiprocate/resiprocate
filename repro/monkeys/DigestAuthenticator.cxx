@@ -36,7 +36,7 @@ DigestAuthenticator::DigestAuthenticator(ProxyConfig& config,
    mNoIdentityHeaders(config.getConfigBool("DisableIdentity", false)),
    mHttpHostname(config.getConfigData("HttpHostname", "")),
    mHttpPort(config.getConfigInt("HttpPort", 5080)),
-   mUseAuthInt(!config.getConfigBool("DisableAuthInt", false)),
+   mChallengeQop(config.getChallengeQop()),
    mRejectBadNonces(config.getConfigBool("RejectBadNonces", false)),
    mAllowInDialogImpersonationWithinRealm(config.getConfigBool("AllowInDialogImpersonationWithinRealm", false)),
    mChallengeDigestTypes(challengeDigestTypes)
@@ -372,7 +372,7 @@ DigestAuthenticator::challengeRequest(repro::RequestContext &rc, bool stale)
    Data realm = getRealm(rc);
 
    SipMessage *challenge = Helper::makeProxyChallenge(sipMessage, realm, 
-                                                      mUseAuthInt /*auth-int*/, stale,
+                                                      mChallengeQop, stale,
                                                       mChallengeDigestTypes);
    rc.sendResponse(*challenge);
    delete challenge;

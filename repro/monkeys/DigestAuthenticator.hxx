@@ -43,7 +43,7 @@ namespace repro
       bool mNoIdentityHeaders;
       resip::Data mHttpHostname;  // Used in identity headers
       int  mHttpPort;
-      bool mUseAuthInt;
+      resip::Helper::ChallengeQop mChallengeQop;
       bool mRejectBadNonces;
       bool mAllowInDialogImpersonationWithinRealm;
       std::vector<resip::DigestType> mChallengeDigestTypes;

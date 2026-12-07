@@ -266,6 +266,12 @@ ServerAuthManager::useAuthInt() const
    return false;
 }
 
+Helper::ChallengeQop
+ServerAuthManager::challengeQop() const
+{
+   return Helper::challengeQopFromUseAuthInt(useAuthInt());
+}
+
 
 bool
 ServerAuthManager::proxyAuthenticationMode() const
@@ -473,7 +479,7 @@ ServerAuthManager::issueChallenge(SipMessage* sipMsg, bool stale)
    //assume TransactionUser has matched/repaired a realm
    std::shared_ptr<SipMessage> challenge(Helper::makeChallenge(*sipMsg,
       getChallengeRealm(*sipMsg),
-      useAuthInt(),
+      challengeQop(),
       stale,
       proxyAuthenticationMode(),
       mChallengeDigestTypes));

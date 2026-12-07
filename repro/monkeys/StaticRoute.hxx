@@ -23,7 +23,7 @@ class StaticRoute: public Processor
       bool mNoChallenge;
       bool mParallelForkStaticRoutes;
       bool mContinueProcessingAfterRoutesFound;
-      bool mUseAuthInt;
+      resip::Helper::ChallengeQop mChallengeQop;
       std::vector<resip::DigestType> mChallengeDigestTypes;
       void challengeRequest(repro::RequestContext &rc, resip::Data &realm);
 };

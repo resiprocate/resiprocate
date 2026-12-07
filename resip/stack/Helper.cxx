@@ -1222,17 +1222,35 @@ Helper::advancedAuthenticateRequest(const SipMessage& request,
 SipMessage*
 Helper::makeProxyChallenge(const SipMessage& request, const Data& realm, bool useAuth, bool stale, const std::vector<DigestType>& digestTypes)
 {
-   return makeChallenge(request, realm, useAuth, stale, true, digestTypes);
+   return makeChallenge(request, realm, challengeQopFromUseAuthInt(useAuth), stale, true, digestTypes);
+}
+
+SipMessage*
+Helper::makeProxyChallenge(const SipMessage& request, const Data& realm, ChallengeQop qop, bool stale, const std::vector<DigestType>& digestTypes)
+{
+   return makeChallenge(request, realm, qop, stale, true, digestTypes);
 }
 
 SipMessage*
 Helper::makeWWWChallenge(const SipMessage& request, const Data& realm, bool useAuth, bool stale, const std::vector<DigestType>& digestTypes)
 {
-   return makeChallenge(request, realm, useAuth, stale, false, digestTypes);
+   return makeChallenge(request, realm, challengeQopFromUseAuthInt(useAuth), stale, false, digestTypes);
+}
+
+SipMessage*
+Helper::makeWWWChallenge(const SipMessage& request, const Data& realm, ChallengeQop qop, bool stale, const std::vector<DigestType>& digestTypes)
+{
+   return makeChallenge(request, realm, qop, stale, false, digestTypes);
 }
 
 SipMessage*
 Helper::makeChallenge(const SipMessage& request, const Data& realm, bool useAuth, bool stale, bool proxy, const std::vector<DigestType>& digestTypes)
+{
+   return makeChallenge(request, realm, challengeQopFromUseAuthInt(useAuth), stale, proxy, digestTypes);
+}
+
+SipMessage*
+Helper::makeChallenge(const SipMessage& request, const Data& realm, ChallengeQop qop, bool stale, bool proxy, const std::vector<DigestType>& digestTypes)
 {
    SipMessage* response;
    if (proxy)
@@ -1245,13 +1263,13 @@ Helper::makeChallenge(const SipMessage& request, const Data& realm, bool useAuth
    }
    if (digestTypes.empty())
    {
-      addChallenge(*response, request, realm, useAuth, stale, proxy, MD5);
+      addChallenge(*response, request, realm, qop, stale, proxy, MD5);
    }
    else
    {
       for (auto it = digestTypes.begin(); it != digestTypes.end(); ++it)
       {
-         addChallenge(*response, request, realm, useAuth, stale, proxy, *it);
+         addChallenge(*response, request, realm, qop, stale, proxy, *it);
       }
    }
    return response;
@@ -1260,15 +1278,28 @@ Helper::makeChallenge(const SipMessage& request, const Data& realm, bool useAuth
 void
 Helper::addChallenge(SipMessage& response, const SipMessage& request, const Data& realm, bool useAuth, bool stale, bool proxy, DigestType digestType)
 {
+   addChallenge(response, request, realm, challengeQopFromUseAuthInt(useAuth), stale, proxy, digestType);
+}
+
+void
+Helper::addChallenge(SipMessage& response, const SipMessage& request, const Data& realm, ChallengeQop qop, bool stale, bool proxy, DigestType digestType)
+{
    Auth auth;
    auth.scheme() = Symbols::Digest;
    Data timestamp(Timer::getTimeSecs());
    auth.param(p_nonce) = makeNonce(request, timestamp);
    auth.param(p_algorithm) = DigestStream::getDigestName(digestType);
    auth.param(p_realm) = realm;
-   if (useAuth)
+   switch (qop)
    {
+   case ChallengeQop::None:
+      break;
+   case ChallengeQop::Auth:
+      auth.param(p_qopOptions) = Symbols::auth;
+      break;
+   case ChallengeQop::AuthAndAuthInt:
       auth.param(p_qopOptions) = "auth,auth-int";
+      break;
    }
    if (stale)
    {
@@ -1284,11 +1315,13 @@ Helper::addChallenge(SipMessage& response, const SipMessage& request, const Data
    }
 }
 
-// priority-order list of preferred qop tokens
+// priority-order list of preferred qop tokens.  auth comes first:  auth-int
+// also covers the body, so it fails whenever an element on the path (an SBC,
+// a NAT ALG, a B2BUA) rewrites the SDP.
 static Data preferredTokens[] =
 {
-   "auth-int",
-   "auth"
+   "auth",
+   "auth-int"
 };
 static size_t pTokenSize = sizeof(preferredTokens) / sizeof(*preferredTokens);
 Data

@@ -25,6 +25,16 @@ class AclStore;
 class ReproServerAuthManager: public resip::ServerAuthManager
 {
    public:
+      ReproServerAuthManager(resip::DialogUsageManager& dum,
+                             resip::Dispatcher* authRequestDispatcher,
+                             AclStore& aclDb,
+                             resip::Helper::ChallengeQop challengeQop,
+                             bool rejectBadNonces,
+                             bool challengeThirdParties,
+                             const resip::Data& staticRealm = resip::Data::Empty,
+                             const std::vector<resip::DigestType>& challengeDigestTypes = std::vector<resip::DigestType>());
+
+      // useAuthInt true offers qop="auth,auth-int", false offers no qop
       ReproServerAuthManager(resip::DialogUsageManager& dum, 
                              resip::Dispatcher* authRequestDispatcher,
                              AclStore& aclDb,
@@ -45,6 +55,7 @@ class ReproServerAuthManager: public resip::ServerAuthManager
                                      const resip::Data& transactionId );
       
       virtual bool useAuthInt() const;
+      virtual resip::Helper::ChallengeQop challengeQop() const;
       virtual bool rejectBadNonces() const;
       virtual resip::AsyncBool requiresChallenge(const resip::SipMessage& msg);
 
@@ -52,7 +63,7 @@ class ReproServerAuthManager: public resip::ServerAuthManager
       resip::DialogUsageManager& mDum;
       resip::Dispatcher* mAuthRequestDispatcher;
       AclStore&  mAclDb;
-      bool mUseAuthInt;
+      resip::Helper::ChallengeQop mChallengeQop;
       bool mRejectBadNonces;
 };
 
