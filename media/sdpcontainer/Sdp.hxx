@@ -169,7 +169,7 @@ public:
       void addIdentificationTag(const char * identificationTag) { mIdentificationTags.push_back(identificationTag); }
       void clearIdentificationTags() { mIdentificationTags.clear(); }
       const TagsList& getIdentificationTags() const { return mIdentificationTags; }
-      
+
    private:
       SdpGroupSemantics mSemantics;
       TagsList          mIdentificationTags;
@@ -179,14 +179,16 @@ public:
    {
    public:
       SdpFoundation() : mCandidateType(SdpCandidate::CANDIDATE_TYPE_NONE) {}
-      SdpFoundation(SdpCandidate::SdpCandidateType candidateType, const char * baseAddress, const char * stunAddress) : 
+      SdpFoundation(SdpCandidate::SdpCandidateType candidateType, const char * baseAddress, const char * stunAddress) :
          mCandidateType(candidateType), mBaseAddress(baseAddress), mStunAddress(stunAddress) {}
       SdpFoundation(const SdpFoundation& rhs) :
          mCandidateType(rhs.mCandidateType), mBaseAddress(rhs.mBaseAddress), mStunAddress(rhs.mStunAddress) {}
 
-      bool operator==(const SdpFoundation& rhs) { return mCandidateType == rhs.mCandidateType &&
-                                                         mBaseAddress == rhs.mBaseAddress &&
-                                                         mStunAddress == rhs.mStunAddress; }
+      bool operator==(const SdpFoundation& rhs) const { return mCandidateType == rhs.mCandidateType &&
+                                                               mBaseAddress == rhs.mBaseAddress &&
+                                                               mStunAddress == rhs.mStunAddress; }
+      bool operator!=(const SdpFoundation& rhs) const { return !operator==(rhs); }
+
    private:
       SdpCandidate::SdpCandidateType mCandidateType;
       resip::Data                    mBaseAddress;
