@@ -181,8 +181,6 @@ public:
       SdpFoundation() : mCandidateType(SdpCandidate::CANDIDATE_TYPE_NONE) {}
       SdpFoundation(SdpCandidate::SdpCandidateType candidateType, const char * baseAddress, const char * stunAddress) :
          mCandidateType(candidateType), mBaseAddress(baseAddress), mStunAddress(stunAddress) {}
-      SdpFoundation(const SdpFoundation& rhs) :
-         mCandidateType(rhs.mCandidateType), mBaseAddress(rhs.mBaseAddress), mStunAddress(rhs.mStunAddress) {}
 
       bool operator==(const SdpFoundation& rhs) const { return mCandidateType == rhs.mCandidateType &&
                                                                mBaseAddress == rhs.mBaseAddress &&

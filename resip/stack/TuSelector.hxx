@@ -63,7 +63,7 @@ class TuSelector
             Item(TransactionUser* ptu) : tu(ptu), shuttingDown(false) {}
             TransactionUser* tu;
             bool shuttingDown;
-            bool operator==(const Item& rhs) { return tu == rhs.tu; }
+            bool operator==(const Item& rhs) const { return tu == rhs.tu; }
       };
       
       typedef std::vector<Item> TuList;
