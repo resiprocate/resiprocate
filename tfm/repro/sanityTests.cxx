@@ -29,6 +29,7 @@
 #include "tfm/CPTextTestProgressListener.hxx"
 #include "tfm/RetryFailedTests.hxx"
 #include "tfm/TfmHelper.hxx"
+#include "tfm/TransportDriver.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::TEST
 
@@ -747,7 +748,7 @@ class TestHolder : public ReproFixture
           WaitForEndOfTest);
       ExecuteSequences();
          
-      sleepSeconds(1);
+      TransportDriver::waitMs(1 * 1000);
 
       NameAddr con = *(derek->getDefaultContacts().begin());
       con.param(p_expires) = 6000;
@@ -779,7 +780,7 @@ class TestHolder : public ReproFixture
       
       ExecuteSequences();
       
-      sleepSeconds(1);
+      TransportDriver::waitMs(1 * 1000);
       
       Seq
       (
@@ -911,7 +912,7 @@ class TestHolder : public ReproFixture
       
       ExecuteSequences();
       
-      sleepSeconds(5);
+      TransportDriver::waitMs(5 * 1000);
       
       Seq(derek->registerUser(0, derek->getDefaultContacts()),
           derek->expect(REGISTER/407, from(proxy), WaitForResponse, derek->digestRespond()),
@@ -1032,7 +1033,7 @@ class TestHolder : public ReproFixture
           WaitForEndOfTest);
 
       ExecuteSequences();
-      sleepSeconds(12);
+      TransportDriver::waitMs(12 * 1000);
       // !jf! cause registration bindings to expire here
       
       set<NameAddr> emptySet;
@@ -1458,7 +1459,7 @@ class TestHolder : public ReproFixture
           WaitForEndOfTest);
       ExecuteSequences();
       
-      sleepSeconds(1);
+      TransportDriver::waitMs(1 * 1000);
 
       NameAddr con = *(derek->getDefaultContacts().begin());
       con.param(p_expires) = 6000;
@@ -1495,7 +1496,7 @@ class TestHolder : public ReproFixture
       
       ExecuteSequences();
       
-      sleepSeconds(1);
+      TransportDriver::waitMs(1 * 1000);
       
       Seq(jason->registerUserWithOutbound(120,contacts),
           optional(jason->expect(REGISTER/407,from(proxy),WaitForResponse, jason->digestRespond())),
@@ -1656,7 +1657,7 @@ class TestHolder : public ReproFixture
       
       ExecuteSequences();
       
-      sleepSeconds(7);
+      TransportDriver::waitMs(7 * 1000);
       
       Seq(derek->registerUserWithOutbound(0, derek->getDefaultContacts()),
           derek->expect(REGISTER/407, from(proxy), WaitForResponse, derek->digestRespond()),
@@ -1775,7 +1776,7 @@ class TestHolder : public ReproFixture
           WaitForEndOfTest);
 
       ExecuteSequences();
-      sleepSeconds(12);
+      TransportDriver::waitMs(12 * 1000);
       // !jf! cause registration bindings to expire here
       
       set<NameAddr> emptySet;
@@ -10259,7 +10260,7 @@ class TestHolder : public ReproFixture
           500);
       ExecuteSequences();
       
-      sleepSeconds(1);
+      TransportDriver::waitMs(1 * 1000);
       //CPPUNIT_ASSERT(LocationServer::Instance().count(derek->getAddressOfRecordString()) == 0);
    }
 
@@ -11369,7 +11370,7 @@ int main(int argc, char** argv)
          }
          DebugLog(<< "Finished: waiting for all transactions to die.");
       
-         sleepSeconds(32);
+         TransportDriver::waitMs(32 * 1000);
 
          ReproFixture::destroyStatic();
       } 

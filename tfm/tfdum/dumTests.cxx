@@ -49,6 +49,7 @@
 #include "tfm/TfmHelper.hxx"
 #include "tfm/CheckPrivacy.hxx"
 #include "tfm/SipEvent.hxx"
+#include "tfm/TransportDriver.hxx"
 
 #include <functional>
 
@@ -3981,7 +3982,7 @@ class DumTestCase : public DumFixture
              WaitForEndOfSeq);
          ExecuteSequences();
 
-         sleepSeconds(3);  // well inside the shortened Timer F above
+         TransportDriver::waitMs(3 * 1000);  // well inside the shortened Timer F above
 
          Seq(condition(SetMergedRequest(sequence, tag, callId), david->message(derek->getAor().uri(), "hello")),
              optional(david->expect(MESSAGE/407, from(proxy), WaitForResponse, david->digestRespond())),
@@ -4018,7 +4019,7 @@ class DumTestCase : public DumFixture
              WaitForEndOfSeq);
          ExecuteSequences();
 
-         sleepSeconds(13);  // well past the shortened Timer F above
+         TransportDriver::waitMs(13 * 1000);  // well past the shortened Timer F above
 
          Seq(condition(SetMergedRequest(sequence, tag, callId), david->message(derek->getAor().uri(), "hello")),
              optional(david->expect(MESSAGE/407, from(proxy), WaitForResponse, david->digestRespond())),
@@ -4591,7 +4592,7 @@ class DumTestCase : public DumFixture
              WaitForEndOfTest);
          ExecuteSequences();
 
-         sleepSeconds(3);
+         TransportDriver::waitMs(3 * 1000);
       }
 
       void testInDialogSubscribeSuccess()
@@ -7318,8 +7319,8 @@ class DumTestCase : public DumFixture
              uas.expect(Invite_Offer, *TestEndPoint::AlwaysTruePred, WaitForCommand, chain(uas.provideAnswer(*standardAnswer), uas.provisional(183, true))),
              sheila->expect(INVITE/183, from(jason->getInstanceId()), WaitForCommand, sheila->prack()),
              // Accept once the PRACK/200 is in: accepting on Invite_Prack can report Connected before the
-             // PRACK/200 gets here.  DUM reports Invite_Prack before it returns to the driver thread that
-             // reads sheila's socket, so Invite_Prack always comes first.
+             // PRACK/200 gets here.  DUM reports Invite_Prack while it handles the PRACK, before the
+             // PRACK/200 it sends can be read from sheila's socket, so Invite_Prack always comes first.
              And(Sub(sheila->expect(PRACK/200, from(jason->getInstanceId()), WaitForCommand, uas.accept())),
                  Sub(uas.expect(Invite_Prack, *TestEndPoint::AlwaysTruePred, WaitForCommand, uas.noAction()))),
              And(Sub(uas.expect(Invite_Connected, *TestEndPoint::AlwaysTruePred, WaitForCommand, uas.noAction())),
@@ -7707,7 +7708,7 @@ int main(int argc, char** argv)
          }
          DebugLog(<< "Finished: waiting for all transactions to die.");
       
-         sleepSeconds(32);
+         TransportDriver::waitMs(32 * 1000);
 
          DumFixture::destroyStatic();
       }

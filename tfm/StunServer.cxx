@@ -3,7 +3,6 @@
 
 #include "rutil/Logger.hxx"
 #include "rutil/stun/Udp.hxx"
-#include "rutil/Lock.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::TEST
 
@@ -53,7 +52,6 @@ StunServer::~StunServer()
 int
 StunServer::init()
 {
-   Lock autoLock(mMutexLock);
    bool ok = stunInitServer(mInfo, mPrimary, mSecondary, 0, false);
    InfoLog(<< "STUN listen sockets: " << mInfo.myFd << ", " << mInfo.altPortFd << ", "
       << mInfo.altIpFd << ", " << mInfo.altIpPortFd);
@@ -67,7 +65,6 @@ StunServer::init()
 void
 StunServer::close()
 {
-   Lock autoLock(mMutexLock);
    stunStopServer(mInfo);
 
    mInfo.myFd = INVALID_SOCKET;
@@ -79,7 +76,6 @@ StunServer::close()
 void 
 StunServer::buildFdSet(FdSet& fdset)
 {
-   Lock autoLock(mMutexLock);
    if( INVALID_SOCKET != mInfo.myFd )
        fdset.setRead(mInfo.myFd);
 
@@ -96,7 +92,6 @@ StunServer::buildFdSet(FdSet& fdset)
 void
 StunServer::process(FdSet& fdset)
 {
-   Lock autoLock(mMutexLock);
    bool ok = false;
    char msg[STUN_MAX_MESSAGE_SIZE];
    int msgLen = sizeof(msg);
@@ -183,7 +178,6 @@ StunServer::process(FdSet& fdset)
 void
 StunServer::sendStunResponse(std::shared_ptr<StunRequestContext> request, const resip::Uri& mappedAddr)
 {
-   Lock autoLock(mMutexLock);
    resip_assert(mEventSink);
 
    auto response = std::make_shared<StunResponseContext>();
@@ -208,7 +202,6 @@ StunServer::sendStunResponse(std::shared_ptr<StunRequestContext> request, const 
 void
 StunServer::sendTurnAllocateErrorResponse(std::shared_ptr<StunRequestContext> request, int code)
 {
-   Lock autoLock(mMutexLock);
    auto response = std::make_shared<StunResponseContext>();
 
    response->msg.msgHdr.msgType = TurnAllocateErrorResponse;
@@ -233,7 +226,6 @@ StunServer::sendTurnAllocateErrorResponse(std::shared_ptr<StunRequestContext> re
 void
 StunServer::sendTurnAllocateErrorResponse300(std::shared_ptr<StunRequestContext> request, const Data& ip, int port)
 {
-   Lock autoLock(mMutexLock);
    auto response = std::make_shared<StunResponseContext>();
 
    response->msg.msgHdr.msgType = TurnAllocateErrorResponse;
@@ -265,7 +257,6 @@ StunServer::sendTurnAllocateErrorResponse300(std::shared_ptr<StunRequestContext>
 void
 StunServer::sendTurnAllocateResponse(std::shared_ptr<StunRequestContext> request, int iPort)
 {
-   Lock autoLock(mMutexLock);
    DebugLog(<< "sending Turn Allocate Reponse");
    auto response = std::make_shared<StunResponseContext>();
 
@@ -306,21 +297,18 @@ StunServer::sendTurnAllocateResponse(std::shared_ptr<StunRequestContext> request
 void
 StunServer::sendTurnSendResponse(std::shared_ptr<StunRequestContext> request)
 {
-   Lock autoLock(mMutexLock);
    sendTurnResponse(request, TurnSendResponse);
 }
 
 void
 StunServer::sendTurnSetActiveDestinationResponse(std::shared_ptr<StunRequestContext> request)
 {
-   Lock autoLock(mMutexLock);
    sendTurnResponse(request, TurnSetActiveDestinationResponse);
 }
 
 void
 StunServer::sendTurnResponse(std::shared_ptr<StunRequestContext> request, uint16_t messageType)
 {
-   Lock autoLock(mMutexLock);
    auto response = std::make_shared<StunResponseContext>();
 
    response->msg.msgHdr.msgType = messageType;
@@ -338,7 +326,6 @@ StunServer::sendTurnResponse(std::shared_ptr<StunRequestContext> request, uint16
 void 
 StunServer::sendStunResponse(std::shared_ptr<StunRequestContext> request)
 {
-   Lock autoLock(mMutexLock);
    resip_assert(mEventSink);
 
    auto response = std::make_shared<StunResponseContext>();
@@ -355,7 +342,6 @@ StunServer::sendStunResponse(std::shared_ptr<StunRequestContext> request)
 bool
 StunServer::createResponse(std::shared_ptr<StunRequestContext> request, std::shared_ptr<StunResponseContext> response)
 {
-   Lock autoLock(mMutexLock);
    response->changePort = false;
    response->changeIp = false;
 
@@ -381,7 +367,6 @@ StunServer::createResponse(std::shared_ptr<StunRequestContext> request, std::sha
 void 
 StunServer::send(std::shared_ptr<StunResponseContext> response, std::shared_ptr<StunRequestContext> request)
 {
-   Lock autoLock(mMutexLock);
    char buf[STUN_MAX_MESSAGE_SIZE];
    int len = sizeof(buf);
 

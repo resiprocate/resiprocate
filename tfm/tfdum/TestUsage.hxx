@@ -17,8 +17,8 @@ class TestUsage : public EndPoint
 
    protected:
       // True once a BindHandle action has stored a DUM handle in handle.  isMyEvent() uses this
-      // rather than handle.isValid(): isValid() looks the id up in DUM's handle map, and isMyEvent()
-      // runs in the test's thread while DUM's thread adds and removes usages in that map unlocked.
+      // rather than handle.isValid(), which turns false once the usage has ended: the usage's last
+      // events (Terminated, say) would then match any usage of the type, not just this one.
       template<class T>
       static bool isBound(resip::Handle<T> handle)
       {

@@ -118,7 +118,6 @@ DumUserAgent::clean()
    //clear out handles/etc here
 
    // Anything this test's usages report from now on belongs to no test.
-   std::lock_guard<std::mutex> lock(mUsagesMutex);
    mEarlierTestsUsages.insert(mUsagesThisTest.begin(), mUsagesThisTest.end());
    mUsagesThisTest.clear();
 }
@@ -1914,7 +1913,6 @@ DumUserAgent::handleEvent(Event* eventRaw)
    Handled::Id usageId = 0;
    if (dumEvent && dumEvent->getUsageId(usageId))
    {
-      std::lock_guard<std::mutex> lock(mUsagesMutex);
       if (mEarlierTestsUsages.count(usageId))
       {
          InfoLog(<< "DumUserAgent::handleEvent: dropping an event from a usage an earlier test left behind: " << *event);

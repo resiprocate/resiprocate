@@ -20,6 +20,7 @@
 #include "tfm/PortAllocator.hxx"
 #include "tfm/Sequence.hxx"
 #include "tfm/TestProxy.hxx"
+#include "tfm/TransportDriver.hxx"
 
 #ifdef USE_SSL
 #include "resip/stack/ssl/Security.hxx"
@@ -284,11 +285,9 @@ DumFixture::tearDown()
          InfoLog(<<"===================================================");
          WarningLog(<<"FAILED: Sleeping until retransmissions finish.");
          InfoLog(<<"===================================================");
-#ifndef WIN32
-         sleep(35); // could sleep longer here
-#else
-         Sleep(35000);
-#endif
+         // The DUMs must keep running meanwhile to finish what the test left behind, so pump
+         // them rather than sleep.
+         TransportDriver::waitMs(35000); // could sleep longer here
 
       }
       else

@@ -31,12 +31,14 @@ class SequenceHandler;
        ExecuteSequences(); // CPPUNIT_ASSERT macro
    }
 
-   Derived TestEndPoints produce Events and queue them to the Sequence worker
-   thread via a fifo. These events may be spontaneous or transforms of other
-   kings of events (e.g. received a SIP message on the SIP transceiver).
+   Derived TestEndPoints produce Events and queue them to the SequenceSet via a
+   fifo. These events may be spontaneous or transforms of other kings of events
+   (e.g. received a SIP message on the SIP transceiver).  The end points are
+   processed on the test's thread, by the SequenceSet while it waits for an
+   event (see TransportDriver).
 
-   The Sequence worker thread dequeues an event, scans for a matching Sequence
-   and executes the matching expect's actions.
+   The SequenceSet dequeues an event, scans for a matching Sequence and
+   executes the matching expect's actions.
 
    If there is no Sequence whose first expect matches the event, a failure is
    triggered.

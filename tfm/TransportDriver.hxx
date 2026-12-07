@@ -2,8 +2,6 @@
 #define TransportDriver_hxx
 
 #include "resip/stack/TimerQueue.hxx"
-#include "rutil/ThreadIf.hxx"
-#include "rutil/Mutex.hxx"
 
 #include <sys/types.h>
 #include <vector>
@@ -19,7 +17,12 @@ namespace resip
     class Transport;
 }
 
-class TransportDriver : public resip::ThreadIf
+// Processes the test clients (DUM user agents, raw SIP and STUN end points) from the thread that
+// runs the tests: SequenceSet does so while it waits for an event, and waitMs() while a test
+// waits.  So the test thread is the only one that touches a DUM or an end point, as DUM expects,
+// and actions and matching need no locks.  The SIP stacks and the proxy under test still run in
+// threads of their own.
+class TransportDriver
 {
    public:
       class Client
@@ -38,8 +41,17 @@ class TransportDriver : public resip::ThreadIf
       resip::Transport* getClientTransport(unsigned int transportKey);
       static TransportDriver& instance();
 
-   protected:
-      void thread();
+      // One pass over the clients, after waiting at most maxWaitMs for one of their sockets.  Only
+      // from the test thread, and not from inside a client.
+      void pump(unsigned int maxWaitMs);
+
+      // Wait ms milliseconds, processing the clients meanwhile.  Use this rather than a plain sleep
+      // in a test: nothing else processes them.
+      static void waitMs(unsigned int ms);
+
+      // How long one pass waits for a socket when there is nothing sooner to do.  DUM has no
+      // socket here, so this is also how often a DUM is polled when nothing else is happening.
+      static const unsigned int DefaultWaitMs = 25;
 
    private:
       //Singleton, don't call
@@ -50,21 +62,21 @@ class TransportDriver : public resip::ThreadIf
       // build the FD set to use in a select to find out when process bust be called again
       void buildFdSet(resip::FdSet& fdset);
       
-      void process();
-      bool processTransports();
+      void process(unsigned int maxWaitMs);
 
       unsigned int mNextTransportKey;
       std::vector<Client*> mClients;
       typedef std::map<unsigned int, resip::Transport*> TransportMap;
       TransportMap mTransports;
-      resip::Mutex mMutex;     
+      bool mPumping;
 };
 
 #endif
 
 // Copyright 2005 Purplecomm, Inc.
 /*
-  Copyright (c) 2005, PurpleComm, Inc. 
+  Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
+  Copyright (c) 2005, PurpleComm, Inc.
   All rights reserved.
 
   Redistribution and use in source and binary forms, with or without modification,

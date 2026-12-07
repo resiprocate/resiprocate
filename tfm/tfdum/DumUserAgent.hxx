@@ -34,9 +34,7 @@
 #include "DumEvent.hxx"
 #include "DumExpect.hxx"
 
-#include <atomic>
 #include <memory>
-#include <mutex>
 #include <set>
 
 class TestProxy;
@@ -108,7 +106,7 @@ class DumUserAgent : public EndPoint,
       ExpectAction* setOfferToProvideInNextOnAnswerCallback(std::shared_ptr<resip::SdpContents> offer);
 
       // The status code onUpdateNoOfferAnswer returns, ie. how this UA answers an UPDATE without an offer:  200
-      // (the default) accepts it.  The callback runs on DUM's thread, so this is set before the test sends the UPDATE.
+      // (the default) accepts it.  Set it before the test sends the UPDATE.
       void setUpdateNoOfferAnswerResponse(int code) { mUpdateNoOfferAnswerResponse = code; }
 
 //      DumUaAction* start();
@@ -618,9 +616,7 @@ private:
       // timeout) would be taken as events of whichever test is running by then.
       // handleEvent() records the DUM usages each test's events come from,
       // clean() marks them as earlier tests' usages, and their events are then
-      // logged and dropped.  handleEvent() runs in DUM's thread and clean() in
-      // the test's, hence the mutex.
-      std::mutex mUsagesMutex;
+      // logged and dropped.
       std::set<resip::Handled::Id> mUsagesThisTest;
       std::set<resip::Handled::Id> mEarlierTestsUsages;
 
@@ -640,7 +636,7 @@ private:
       // onAnswer callback in order to get Offer to be provided in first PRACK
       std::shared_ptr<resip::SdpContents> mOfferToProvideInNextOnAnswerCallback;
 
-      std::atomic<int> mUpdateNoOfferAnswerResponse{200};
+      int mUpdateNoOfferAnswerResponse{200};
 
       typedef std::set<TestUsage*> TestUsages;
       TestUsages mTestUsages;

@@ -5,6 +5,7 @@
 #include "tfm/Sequence.hxx"
 #include "tfm/SequenceSet.hxx"
 #include "tfm/ExpectActionEvent.hxx"
+#include "tfm/TransportDriver.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::TEST
 
@@ -66,7 +67,7 @@ SequenceSet::clear()
       {
          delete *i;
       }
-      mSequences.clear();      
+      mSequences.clear();
 
       mActiveSet.clear();
 
@@ -104,6 +105,12 @@ SequenceSet::nextEvent()
       std::shared_ptr<Event> event = mNextEvents.front();
       mNextEvents.pop_front();
       return event;
+   }
+   // Nothing else processes the end points, so do it here until they, or a timer, give us an
+   // event: getNext() then returns at once.
+   while (!mEventFifo.messageAvailable())
+   {
+      TransportDriver::instance().pump(TransportDriver::DefaultWaitMs);
    }
    return mEventFifo.getNext();
 }
@@ -168,11 +175,7 @@ SequenceSet::exec()
 void
 SequenceSet::preLoop()
 {
-#ifndef WIN32//usleep for windows in a "compat"
-	usleep(100000); // wait for provisioning updates
-#else
-	Sleep(100000/1000);
-#endif
+   TransportDriver::waitMs(100); // wait for provisioning updates
    // start each sequence by executing the action
    for (list<SequenceClass*>::const_iterator i = mSequences.begin();
         i != mSequences.end(); i++)

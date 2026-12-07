@@ -18,7 +18,6 @@
 
 #include <functional>
 #include <memory>
-#include <mutex>
 
 class TestProxy;
 class TestSipEndPoint;
@@ -1226,11 +1225,6 @@ class TestSipEndPoint : public TestEndPoint, public TransportDriver::Client
       UpdateList mUpdatesReceived;
       
    public: // !dlb! hack
-      // The transport driver thread updates this endpoint's state (dialogs,
-      // stored requests) in handleEvent() as messages arrive, while this
-      // endpoint's actions read it in the thread running the sequences.  Both
-      // hold this while they do.  Recursive, as an action can call another.
-      std::recursive_mutex mStateMutex;
       DialogList mDialogs;
       SentSubscribeList mSubscribesSent;
       //!dcm! allow MessageExpectAction to use the last message received if the
@@ -1249,10 +1243,8 @@ class TestSipEndPoint : public TestEndPoint, public TransportDriver::Client
       // would go to whichever test is running by then and fail it.  The Call-IDs this endpoint sends or
       // receives are recorded per test, clean() marks them as earlier tests' Call-IDs, and handleEvent()
       // drops messages with those.  Call-IDs are random per call, so a later test never uses one again.
-      // mCallIdsMutex guards only these two sets, and is never held while taking another lock.
       void recordCallId(const resip::SipMessage& msg);
       bool isFromEarlierTest(const resip::SipMessage& msg);
-      std::mutex mCallIdsMutex;
       std::set<resip::Data> mCallIdsThisTest;
       std::set<resip::Data> mEarlierTestsCallIds;
 

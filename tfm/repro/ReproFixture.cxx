@@ -25,6 +25,7 @@
 #include "tfm/PortAllocator.hxx"
 #include "tfm/Sequence.hxx"
 #include "tfm/TestProxy.hxx"
+#include "tfm/TransportDriver.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::TEST
 
@@ -143,11 +144,9 @@ ReproFixture::tearDown()
          InfoLog(<<"===================================================");
          WarningLog(<<"FAILED: Sleeping until retransmissions finish.");
          InfoLog(<<"===================================================");
-#ifndef WIN32
-         sleep(65); // could sleep longer here
-#else
-         Sleep(65000); // could sleep longer here
-#endif
+         // The end points must keep running meanwhile to finish what the test left behind, so pump
+         // them rather than sleep.
+         TransportDriver::waitMs(65000); // could sleep longer here
       }
       else
       {
@@ -241,7 +240,7 @@ ReproFixture::makePserver(int argc, char** argv)
                             (pubInterfaceArg ? pubInterfaceArg : resip::DnsUtil::getLocalHostName()), 
                             PortAllocator::getNextPort(),
                             (pubInterfaceArg ? pubInterfaceArg : Data::Empty));
-      usleep(100000);
+      TransportDriver::waitMs(100);
    }
    else
    {
@@ -255,7 +254,7 @@ ReproFixture::makePserver(int argc, char** argv)
                                       pr.port(),
                                       (pubInterfaceArg ? pubInterfaceArg : Data::Empty),
                                       numThreadsArgs);
-         usleep(100000);
+         TransportDriver::waitMs(100);
          
       }
       else

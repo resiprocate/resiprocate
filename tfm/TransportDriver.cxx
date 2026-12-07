@@ -1,8 +1,12 @@
 #include "resip/stack/Transport.hxx"
 #include "rutil/BaseException.hxx"
 #include "rutil/Logger.hxx"
-#include "rutil/Mutex.hxx"
+#include "rutil/ResipAssert.h"
+#include "rutil/Timer.hxx"
+#include "rutil/compat.hxx"
 #include "tfm/TransportDriver.hxx"
+
+#include <algorithm>
 
 using namespace resip;
 using namespace std;
@@ -16,16 +20,14 @@ TransportDriver& TransportDriver::instance()
 }
    
 
-TransportDriver::TransportDriver() : 
-   mNextTransportKey(1)
+TransportDriver::TransportDriver() :
+   mNextTransportKey(1),
+   mPumping(false)
 {
-   run();
 }
 
 TransportDriver::~TransportDriver()
 {
-   shutdown();
-   join();
 }
 
 TransportDriver::Client::~Client()
@@ -47,7 +49,6 @@ TransportDriver::Client::unregisterFromTransportDriver()
 void 
 TransportDriver::addClient(Client* client)
 {
-   Lock lock(mMutex);
    if (find(mClients.begin(), mClients.end(), client) == mClients.end())
    {
       unsigned int transportKey = mNextTransportKey++;
@@ -64,7 +65,6 @@ TransportDriver::addClient(Client* client)
 void 
 TransportDriver::removeClient(Client* client)
 {
-   Lock lock(mMutex);
    Transport* transport = client->getTransport();
    if(transport)
    {
@@ -76,7 +76,6 @@ TransportDriver::removeClient(Client* client)
 resip::Transport* 
 TransportDriver::getClientTransport(unsigned int transportKey)
 {
-   Lock lock(mMutex);
    TransportMap::iterator it = mTransports.find(transportKey);
    if(it != mTransports.end())
    {
@@ -86,44 +85,56 @@ TransportDriver::getClientTransport(unsigned int transportKey)
 }
 
 void
-TransportDriver::thread()
+TransportDriver::pump(unsigned int maxWaitMs)
 {
-   while (!isShutdown())
+   resip_assert(!mPumping);
+   mPumping = true;
+   try
    {
-      try
-      {
-         process();
-      }
-      catch(BaseException& e)
-      {
-         WarningLog (<< "Caught: " << e << " in transport driver");
-      }
-      catch(...)
-      {
-         WarningLog (<< "Caught unknown exception in transport driver");
-      }
+      process(maxWaitMs);
+   }
+   catch(BaseException& e)
+   {
+      WarningLog (<< "Caught: " << e << " in transport driver");
+   }
+   catch(...)
+   {
+      WarningLog (<< "Caught unknown exception in transport driver");
+   }
+   mPumping = false;
+}
+
+void
+TransportDriver::waitMs(unsigned int ms)
+{
+   const uint64_t end = Timer::getTimeMs() + ms;
+   for (uint64_t now = Timer::getTimeMs(); now < end; now = Timer::getTimeMs())
+   {
+      instance().pump((unsigned int)resipMin(end - now, (uint64_t)DefaultWaitMs));
    }
 }
 
 void
-TransportDriver::process()
+TransportDriver::process(unsigned int maxWaitMs)
 {
    FdSet fdset;
-   buildFdSet(fdset); 
-   fdset.selectMilliSeconds(25); //5 ms granularity
-   
-   Lock lock(mMutex);
-   for (vector<Client*>::iterator it =  mClients.begin();
-        it != mClients.end(); it++)
+   buildFdSet(fdset);
+   fdset.selectMilliSeconds(maxWaitMs);
+
+   // A client may add or remove clients while it is processed, so walk a copy.
+   const vector<Client*> clients(mClients);
+   for (vector<Client*>::const_iterator it = clients.begin(); it != clients.end(); ++it)
    {
-      (*it)->process(fdset);
+      if (find(mClients.begin(), mClients.end(), *it) != mClients.end())
+      {
+         (*it)->process(fdset);
+      }
    }
 }
 
 void
 TransportDriver::buildFdSet(FdSet& fdset)
 {
-   Lock lock(mMutex);
    for (vector<Client*>::iterator it =  mClients.begin();
         it != mClients.end(); it++)
    {
@@ -133,7 +144,8 @@ TransportDriver::buildFdSet(FdSet& fdset)
 
 // Copyright 2005 Purplecomm, Inc.
 /*
-  Copyright (c) 2005, PurpleComm, Inc. 
+  Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
+  Copyright (c) 2005, PurpleComm, Inc.
   All rights reserved.
 
   Redistribution and use in source and binary forms, with or without modification,

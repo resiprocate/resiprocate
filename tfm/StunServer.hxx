@@ -5,7 +5,6 @@
 #include "rutil/Data.hxx"
 #include "resip/stack/Uri.hxx"
 #include "rutil/Socket.hxx"
-#include "rutil/Mutex.hxx"
 
 #include <iostream>
 #include <memory>
@@ -132,7 +131,6 @@ class StunServer
       resip::Data getReason(int code);
 
    private:
-      resip::Mutex mMutexLock;
       resip::StunAddress4 mPrimary;
       resip::StunAddress4 mSecondary;
       resip::StunServerInfo mInfo;
