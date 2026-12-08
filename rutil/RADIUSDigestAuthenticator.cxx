@@ -217,7 +217,7 @@ void RADIUSDigestAuthenticator::thread()
    DebugLog(<<"RADIUSDigestAuthenticator::thread() entered");
 
    VALUE_PAIR *vp_s_start = createRADIUSRequest();
-   VALUE_PAIR *vp_r_start;
+   VALUE_PAIR *vp_r_start = NULL;
 
    if(vp_s_start == NULL)
    {
