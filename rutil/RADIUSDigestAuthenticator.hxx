@@ -138,10 +138,11 @@ class RADIUSDigestAuthenticator : public resip::ThreadIf {
       resip::Data digestNonce; // nonce from digest header
       resip::Data digestUri; // request URI from request line
       resip::Data digestMethod; // request method (e.g. INVITE)
+      resip::Data digestAlgorithm; // algorithm from the credentials, or "" for MD5
       resip::Data digestQop; // QoP is one of "", "auth", "auth-int"
       resip::Data digestNonceCount; // nonce count or ""
       resip::Data digestCNonce; // cnonce or ""
-      resip::Data digestBodyDigest; // value of opaque or ""
+      resip::Data digestBodyDigest; // hex H(entity-body) for qop auth-int, or ""
       resip::Data digestResponse; // digest string submitted by client
 
       RADIUSDigestAuthListener *listener;
@@ -188,7 +189,11 @@ class RADIUSDigestAuthenticator : public resip::ThreadIf {
                                 RADIUSDigestAuthListener *listener); 
    
       virtual ~RADIUSDigestAuthenticator();
-   
+
+      // The algorithm parameter from the credentials, sent as Digest-Algorithm.
+      // Left empty, none is sent, and the RADIUS server assumes MD5.
+      void setDigestAlgorithm(const resip::Data& algorithm) { digestAlgorithm = algorithm; }
+
       int doRADIUSCheck();
 
    protected:
@@ -214,6 +219,7 @@ class RADIUSDigestAuthenticator : public resip::ThreadIf {
 
 /* ====================================================================
  *
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright 2012 Daniel Pocock.  All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without

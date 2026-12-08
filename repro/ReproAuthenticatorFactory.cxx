@@ -179,7 +179,7 @@ ReproAuthenticatorFactory::getServerAuthManager()
 #ifdef USE_RADIUS_CLIENT
          mServerAuthManager.reset(new ReproRADIUSServerAuthManager(*mDum,
                                   mProxyConfig.getDataStore()->mAclStore,
-                                  !mProxyConfig.getConfigBool("DisableAuthInt", false) /*useAuthInt*/,
+                                  mProxyConfig.getChallengeQop(),
                                   mProxyConfig.getConfigBool("RejectBadNonces", false),
                                   mRADIUSConfiguration,
                                   mDigestChallengeThirdParties,

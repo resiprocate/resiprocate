@@ -11,6 +11,7 @@
 #include "resip/dum/UserAuthInfo.hxx"
 #include "resip/dum/RADIUSServerAuthManager.hxx"
 #include "resip/stack/ExtensionHeader.hxx"
+#include "resip/stack/Helper.hxx"
 #include "rutil/Data.hxx"
 #include "rutil/Logger.hxx"
 
@@ -75,12 +76,16 @@ RADIUSServerAuthManager::requestCredential(
          else if(auth.param(p_qop) == Symbols::authInt)
          {
             Data myQop("auth-int");
+            // The RADIUS server takes H(entity-body) in place of the body.  An
+            // algorithm resip doesn't support, such as MD5-sess, hashes with MD5.
+            DigestType digestType = MD5;
+            Helper::isDigestAlgorithmSupported(auth, digestType);
             radius = new RADIUSDigestAuthenticator(
                radiusUser, user, realm, auth.param(p_nonce),
                reqUri, reqMethod, myQop, auth.param(p_nc), auth.param(p_cnonce),
-               auth.param(p_opaque),
+               Helper::makeEntityBodyHash(msg, digestType),
                auth.param(p_response),
-               radiusListener); 
+               radiusListener);
          }
       }
       if(radius == NULL)
@@ -90,6 +95,10 @@ RADIUSServerAuthManager::requestCredential(
             reqUri, reqMethod,
             auth.param(p_response),
             radiusListener);
+      }
+      if(auth.exists(p_algorithm))
+      {
+         radius->setDigestAlgorithm(auth.param(p_algorithm));
       }
       int result = radius->doRADIUSCheck(); 
       if(result < 0)
@@ -101,6 +110,9 @@ RADIUSServerAuthManager::requestCredential(
    {
       WarningLog(<<"RADIUSServerAuthManager::requestCredential, uri = " << msg.header(h_RequestLine).uri() <<" exception");
       delete radiusListener;
+      // No RADIUS check was started, so post the result here:  ServerAuthManager
+      // holds the request until a UserAuthInfo for it arrives.
+      dum.post(new UserAuthInfo(user, realm, UserAuthInfo::Error, transactionId));
    }
 }
 

@@ -13,6 +13,7 @@
 #include "rutil/AsyncBool.hxx"
 #include "resip/stack/Auth.hxx"
 #include "resip/stack/Message.hxx"
+#include "resip/stack/Helper.hxx"
 #include "resip/dum/UserProfile.hxx"
 #include "resip/dum/RADIUSServerAuthManager.hxx"
 #include "resip/stack/Dispatcher.hxx"
@@ -32,7 +33,17 @@ class AclStore;
 class ReproRADIUSServerAuthManager: public resip::RADIUSServerAuthManager
 {
    public:
-      ReproRADIUSServerAuthManager(resip::DialogUsageManager& dum, 
+      ReproRADIUSServerAuthManager(resip::DialogUsageManager& dum,
+                             AclStore& aclDb,
+                             resip::Helper::ChallengeQop challengeQop,
+                             bool rejectBadNonces,
+                             const resip::Data& configurationFile,
+                             bool challengeThirdParties,
+                             const resip::Data& staticRealm,
+                             const std::vector<resip::DigestType>& challengeDigestTypes = std::vector<resip::DigestType>());
+
+      // useAuthInt true offers qop="auth,auth-int", false offers no qop
+      ReproRADIUSServerAuthManager(resip::DialogUsageManager& dum,
                              AclStore& aclDb,
                              bool useAuthInt,
                              bool rejectBadNonces,
@@ -40,17 +51,18 @@ class ReproRADIUSServerAuthManager: public resip::RADIUSServerAuthManager
                              bool challengeThirdParties,
                              const resip::Data& staticRealm,
                              const std::vector<resip::DigestType>& challengeDigestTypes = std::vector<resip::DigestType>());
-      
+
       ~ReproRADIUSServerAuthManager();
-      
+
    protected:
       virtual bool useAuthInt() const;
+      virtual resip::Helper::ChallengeQop challengeQop() const;
       virtual bool rejectBadNonces() const;
       virtual resip::AsyncBool requiresChallenge(const resip::SipMessage& msg);
 
    private:
       AclStore&  mAclDb;
-      bool mUseAuthInt;
+      resip::Helper::ChallengeQop mChallengeQop;
       bool mRejectBadNonces;
 };
 

@@ -22,7 +22,7 @@ using namespace repro;
 
 ReproRADIUSServerAuthManager::ReproRADIUSServerAuthManager(DialogUsageManager& dum,
                                                AclStore& aclDb,
-                                               bool useAuthInt,
+                                               Helper::ChallengeQop challengeQop,
                                                bool rejectBadNonces,
                                                const resip::Data& configurationFile,
                                                bool challengeThirdParties,
@@ -30,8 +30,22 @@ ReproRADIUSServerAuthManager::ReproRADIUSServerAuthManager(DialogUsageManager& d
                                                const std::vector<DigestType>& challengeDigestTypes):
    RADIUSServerAuthManager(dum, dum.dumIncomingTarget(), configurationFile, challengeThirdParties, staticRealm, challengeDigestTypes),
    mAclDb(aclDb),
-   mUseAuthInt(useAuthInt),
+   mChallengeQop(challengeQop),
    mRejectBadNonces(rejectBadNonces)
+{
+}
+
+ReproRADIUSServerAuthManager::ReproRADIUSServerAuthManager(DialogUsageManager& dum,
+                                               AclStore& aclDb,
+                                               bool useAuthInt,
+                                               bool rejectBadNonces,
+                                               const resip::Data& configurationFile,
+                                               bool challengeThirdParties,
+                                               const Data& staticRealm,
+                                               const std::vector<DigestType>& challengeDigestTypes):
+   ReproRADIUSServerAuthManager(dum, aclDb, Helper::challengeQopFromUseAuthInt(useAuthInt),
+                                rejectBadNonces, configurationFile, challengeThirdParties,
+                                staticRealm, challengeDigestTypes)
 {
 }
 
@@ -39,10 +53,16 @@ ReproRADIUSServerAuthManager::~ReproRADIUSServerAuthManager()
 {
 }
 
-bool 
+bool
 ReproRADIUSServerAuthManager::useAuthInt() const
 {
-   return mUseAuthInt;
+   return mChallengeQop == Helper::ChallengeQop::AuthAndAuthInt;
+}
+
+Helper::ChallengeQop
+ReproRADIUSServerAuthManager::challengeQop() const
+{
+   return mChallengeQop;
 }
 
 bool

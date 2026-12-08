@@ -606,6 +606,11 @@ class Helper
                                      const Data& cnonceCount = Data::Empty, const Contents *entityBody = 0,
                                      DigestType digestType = MD5);
 
+      // The hex H(entity-body) that a qop=auth-int response covers, hashed over
+      // the request's body as received, the same way authenticateRequest() checks
+      // it.  For a back end that verifies the response itself, such as RADIUS
+      // (the Digest-Body-Digest attribute).
+      static Data makeEntityBodyHash(const SipMessage& request, DigestType digestType = MD5);
 
       /// ///////////////////////////////////////////////////////////////////////////////////////////
       ///

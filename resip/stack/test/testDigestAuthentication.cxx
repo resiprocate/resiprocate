@@ -1691,6 +1691,24 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
          assert(Helper::authenticateRequest(*modified, realm, password) == expected);
          assert(Helper::authenticateRequestWithA1(*modified, realm, passwordResipA1) == expected);
          assert(Helper::advancedAuthenticateRequest(*modified, realm, passwordResipA1).first == expected);
+
+         // A back end that checks the response itself, such as a RADIUS server
+         // given Digest-Body-Digest, builds A2 from makeEntityBodyHash().
+         if (qop == "auth-int")
+         {
+            const Auth& auth = received->header(h_ProxyAuthorizations).front();
+            DigestStream a1(MD5);
+            a1 << username << Symbols::COLON << realm << Symbols::COLON << password;
+            DigestStream a2(MD5);
+            a2 << "INVITE" << Symbols::COLON << auth.param(p_uri)
+               << Symbols::COLON << Helper::makeEntityBodyHash(*received);
+            DigestStream response(MD5);
+            response << a1.getHex() << Symbols::COLON << auth.param(p_nonce)
+                     << Symbols::COLON << auth.param(p_nc) << Symbols::COLON << auth.param(p_cnonce)
+                     << Symbols::COLON << qop << Symbols::COLON << a2.getHex();
+            assert(response.getHex() == auth.param(p_response));
+            assert(Helper::makeEntityBodyHash(*modified) != Helper::makeEntityBodyHash(*received));
+         }
       }
       cerr << "auth-int body integrity passed" << endl;
    }
@@ -1713,6 +1731,12 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       const Data password("secret");
 
       unique_ptr<SipMessage> request(TestSupport::makeMessage(txt));
+      // No body hashes as the empty string
+      assert(Helper::makeEntityBodyHash(*request) == "d41d8cd98f00b204e9800998ecf8427e");
+#ifdef USE_SSL
+      assert(Helper::makeEntityBodyHash(*request, SHA256) ==
+             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+#endif
       PlainContents text(Data("Watson, come here.\r\nI want to see you.\r\n"));
       request->setContents(&text);
 
@@ -1733,6 +1757,10 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       unique_ptr<SipMessage> received(TestSupport::makeMessage(wire));
       assert(received->getRawBody().getLength() == text.getBodyData().size());
       assert(Helper::authenticateRequest(*received, realm, password) == Helper::Authenticated);
+      DigestStream bodyMd5(MD5);
+      bodyMd5 << text.getBodyData();
+      assert(Helper::makeEntityBodyHash(*request) == bodyMd5.getHex());
+      assert(Helper::makeEntityBodyHash(*received) == bodyMd5.getHex());
       cerr << "auth-int over an encoded body passed" << endl;
    }
 

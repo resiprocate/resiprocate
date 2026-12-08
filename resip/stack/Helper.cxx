@@ -1736,6 +1736,19 @@ Helper::makeResponseDigest(const Data& username, const Data& password, const Dat
       cnonce, cnonceCount, entity, digestType);
 }
 
+Data
+Helper::makeEntityBodyHash(const SipMessage& request, DigestType digestType)
+{
+   std::unique_ptr<Contents> bodyHolder;
+   const Contents* entityBody = getDigestEntityBody(request, Symbols::authInt, bodyHolder);
+   DigestStream body(digestType);
+   if (entityBody)
+   {
+      body << *entityBody;
+   }
+   return body.getHex();
+}
+
 Uri
 Helper::makeUri(const Data& aor, const Data& scheme)
 {

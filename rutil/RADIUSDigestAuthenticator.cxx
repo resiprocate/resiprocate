@@ -304,6 +304,14 @@ VALUE_PAIR *RADIUSDigestAuthenticator::createRADIUSRequest()
       rc_avpair_free(vp_start);
       return NULL;
    }
+   if(!digestAlgorithm.empty())
+   {
+      if(!rc_avpair_add(rh, &vp_start, attrs[A_DIGEST_ALGORITHM].v, (char *)digestAlgorithm.data(), digestAlgorithm.size(), 0))
+      {
+         rc_avpair_free(vp_start);
+         return NULL;
+      }
+   }
    if(!digestQop.empty())
    {
       if(!rc_avpair_add(rh, &vp_start, attrs[A_DIGEST_QOP].v, (char *)digestQop.data(), digestQop.size(), 0))
@@ -323,7 +331,7 @@ VALUE_PAIR *RADIUSDigestAuthenticator::createRADIUSRequest()
       }
       if(!digestBodyDigest.empty())
       {
-         if(!rc_avpair_add(rh, &vp_start, attrs[A_USER_NAME].v, (char *)username.data(), username.size(), 0))
+         if(!rc_avpair_add(rh, &vp_start, attrs[A_DIGEST_BODY_DIGEST].v, (char *)digestBodyDigest.data(), digestBodyDigest.size(), 0))
          {
             rc_avpair_free(vp_start);
             return NULL;
@@ -387,6 +395,7 @@ void TestRADIUSDigestAuthListener::onError()
 
 /* ====================================================================
  *
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright 2012 Daniel Pocock.  All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
