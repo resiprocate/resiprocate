@@ -3,6 +3,8 @@
 #endif
 
 #include <algorithm>
+#include <set>
+#include <vector>
 
 #include "resip/stack/AbandonServerTransaction.hxx"
 #include "resip/stack/CancelClientInviteTransaction.hxx"
@@ -69,7 +71,8 @@ TransactionState::TransactionState(TransactionController& controller, Machine m,
    mTransactionUser(tu),
    mFailureReason(TransportFailure::None),
    mFailureSubCode(0),
-   mTcpConnectTimerStarted(false)
+   mTcpConnectTimerStarted(false),
+   mIndexedFlowKey(0)
 {
    StackLog (<< "Creating new TransactionState: " << *this);
 }
@@ -158,6 +161,7 @@ TransactionState::~TransactionState()
 
    //StackLog (<< "Deleting TransactionState " << mId << " : " << this);
    erase(mId);
+   removeFromFlowIndex();
    
    delete mNextTransmission;
    delete mMethodText;
@@ -457,6 +461,7 @@ TransactionState::process(TransactionController& controller,
       if (term)
       {
          controller.mTuSelector.add(term);
+         processConnectionTerminated(controller, *term);
          delete term;
          return;
       }
@@ -1326,6 +1331,7 @@ TransactionState::processClientInvite(TransactionMessage* msg)
                //terminateClientTransaction(mId);
                mMachine = ClientStale;
                mState = Completed;
+               removeFromFlowIndex();
                // !bwc! We have a final response. We don't need either of
                // mMsgToRetransmit or mNextTransmission. We ignore further
                // traffic.
@@ -2287,6 +2293,106 @@ TransactionState::processNoDnsResults()
 }
 
 void
+TransactionState::processConnectionTerminated(TransactionController& controller,
+                                              const ConnectionTerminated& term)
+{
+   // A request sent to an RFC 5626 outbound flow can only reach the peer over that flow.  If
+   // its connection failed, fail the transactions still waiting for a final response now,
+   // instead of leaving them to Timer B, C or F: the TU gets a 430 (Flow Failed, RFC 5626
+   // section 5.3), as for a request sent to a flow that no longer exists, and a proxy can try
+   // another target at once.  Not when we closed the connection ourselves: the peer may still
+   // answer over a new connection (see ConnectionBase::setClosedLocally()).
+   if (term.isClosedLocally())
+   {
+      return;
+   }
+   TransactionController::FlowTransactionMap::const_iterator flow =
+      controller.mFlowTransactions.find(term.getFlowKey());
+   if (flow == controller.mFlowTransactions.end())
+   {
+      return;
+   }
+
+   // Collect them first: failing a transaction deletes it, which takes it out of the index.
+   // The FlowKey is the socket, which a newer connection can reuse, so the address must match too.
+   std::vector<Data> tids;
+   for (std::set<TransactionState*>::const_iterator it = flow->second.begin(); it != flow->second.end(); ++it)
+   {
+      const TransactionState* state = *it;
+      if ((state->mState == Calling || state->mState == Trying || state->mState == Proceeding) &&
+          state->mTarget == term.getFlow())
+      {
+         tids.push_back(state->mId);
+      }
+   }
+   if (tids.empty())
+   {
+      return;
+   }
+
+   InfoLog(<< "Outbound flow to " << term.getFlow() << " failed: failing " << tids.size()
+           << " client transaction(s) waiting for a response on it");
+   for (std::vector<Data>::const_iterator tid = tids.begin(); tid != tids.end(); ++tid)
+   {
+      TransactionState* state = controller.mClientTransactionMap.find(*tid);
+      if (!state)
+      {
+         continue;
+      }
+      // The same path as a TransportFailure from the transport; these delete the message.
+      // TransportNoExistConn gives the 430 (see processNoDnsResults).
+      TransportFailure* failure = new TransportFailure(*tid, TransportFailure::TransportNoExistConn);
+      if (state->mMachine == ClientInvite)
+      {
+         state->processClientInvite(failure);
+      }
+      else if (state->mMachine == ClientNonInvite)
+      {
+         state->processClientNonInvite(failure);
+      }
+      else
+      {
+         delete failure;
+      }
+   }
+}
+
+void
+TransactionState::addToFlowIndex()
+{
+   // A CANCEL is left out: a transport failure does not end it (see processTransportFailure),
+   // and its INVITE, on the same flow, is failed anyway
+   if (mIndexedFlowKey == 0 &&
+       (mMachine == ClientInvite || mMachine == ClientNonInvite) &&
+       mMethod != CANCEL &&
+       mTarget.onlyUseExistingConnection &&
+       mTarget.mFlowKey != 0)
+   {
+      mIndexedFlowKey = mTarget.mFlowKey;
+      mController.mFlowTransactions[mIndexedFlowKey].insert(this);
+   }
+}
+
+void
+TransactionState::removeFromFlowIndex()
+{
+   if (mIndexedFlowKey != 0)
+   {
+      TransactionController::FlowTransactionMap::iterator flow =
+         mController.mFlowTransactions.find(mIndexedFlowKey);
+      if (flow != mController.mFlowTransactions.end())
+      {
+         flow->second.erase(this);
+         if (flow->second.empty())
+         {
+            mController.mFlowTransactions.erase(flow);
+         }
+      }
+      mIndexedFlowKey = 0;
+   }
+}
+
+void
 TransactionState::processTransportFailure(TransactionMessage* msg)
 {
    TransportFailure* failure = dynamic_cast<TransportFailure*>(msg);
@@ -2624,6 +2730,7 @@ TransactionState::sendCurrentToWire()
       {
          if(mTarget.getType() != UNKNOWN_TRANSPORT) // mTarget is set, so just send.
          {
+            addToFlowIndex();
             transmitState=mController.mTransportSelector.transmit(
                         sip, 
                         mTarget,
@@ -2641,6 +2748,7 @@ TransactionState::sendCurrentToWire()
                DebugLog(<< "Sending to tuple: " << sip->getDestination());
                mTarget = sip->getDestination();
                processReliability(mTarget.getType());
+               addToFlowIndex();
                transmitState=mController.mTransportSelector.transmit(
                            sip, 
                            mTarget,

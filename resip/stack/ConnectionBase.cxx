@@ -50,6 +50,7 @@ ConnectionBase::ConnectionBase(Transport* transport, const Tuple& who, Compressi
      mWho(who),
      mFailureReason(TransportFailure::None),
      mFailureSubCode(0),
+     mClosedLocally(false),
      mCompression(compression),
 // NO: #ifdef USE_SIGCOMP // class def doesn't decl members conditionally
      mSigcompStack(0),
@@ -91,7 +92,7 @@ ConnectionBase::~ConnectionBase()
 {
    if(mTransport)
    {
-      mTransport->flowTerminated(mWho, mFailureReason, mFailureSubCode, mFailureString, mAdditionalFailureStrings);
+      mTransport->flowTerminated(mWho, mFailureReason, mFailureSubCode, mFailureString, mAdditionalFailureStrings, mClosedLocally);
    }
 
    while (!mOutstandingSends.empty())

@@ -38,7 +38,8 @@ Connection::Connection(Transport* transport,const Tuple& who, Socket socket,
      mInWritable(false),
      mFlowTimerEnabled(false),
      mPollItemHandle(0),
-     mIsServer(isServer)
+     mIsServer(isServer),
+     mWsCloseReceived(false)
 {
    mWho.mFlowKey=(FlowKey)socket;
    InfoLog (<< "Connection::Connection: new connection created to who: " << mWho << ", is server = " << mIsServer);
@@ -128,6 +129,11 @@ Connection::performWrite()
    case SendData::CloseConnection:
       // .bwc. Close this connection.  A WebSocket connection sends a Close frame
       // first: it is framed below, and the connection is closed once it is written.
+      // We are the ones closing it, unless this Close answers one from the peer.
+      if(!mWsCloseReceived)
+      {
+         setClosedLocally();
+      }
       if(mSendingTransmissionFormat != WebSocketData)
       {
          return -1;
@@ -516,6 +522,8 @@ Connection::onWsClose(const Data& payload)
    // RFC 6455 section 5.5.1: answer with a Close of our own, echoing the peer's
    // status code, then close the TCP connection (performWrite() does both).  The
    // write is queued, so anything already waiting to be sent goes out first.
+   // The peer is closing, so requests it has not answered fail (see setClosedLocally()).
+   mWsCloseReceived = true;
    SendData* close = new SendData(mWho,
                                   payload.size() >= 2 ? Data(payload.data(), 2) : Data::Empty,
                                   Data::Empty, Data::Empty);

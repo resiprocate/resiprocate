@@ -22,6 +22,7 @@ class TransactionUser;
 class NameAddr;
 class Via;
 class MessageDecorator;
+class ConnectionTerminated;
 
 /**
    @internal
@@ -91,6 +92,13 @@ class TransactionState : public DnsHandler
       void processTcpConnectState(TransactionMessage* msg);
       void processNoDnsResults();
       void processReliability(TransportType type);
+      static void processConnectionTerminated(TransactionController& controller,
+                                              const ConnectionTerminated& term);
+
+      // List this transaction in mController.mFlowTransactions, if it is a client transaction
+      // (not a CANCEL) whose target is an RFC 5626 outbound flow, or take it out again
+      void addToFlowIndex();
+      void removeFromFlowIndex();
       
       void add(const Data& tid);
       void erase(const Data& tid);
@@ -193,6 +201,7 @@ class TransactionState : public DnsHandler
       TransportFailure::FailureReason mFailureReason;      
       int mFailureSubCode;
       bool mTcpConnectTimerStarted;
+      FlowKey mIndexedFlowKey;  // where it is listed in mController.mFlowTransactions; 0 if not
 
       static uint32_t StatelessIdCounter;
       
@@ -209,6 +218,7 @@ EncodeStream& operator<<(EncodeStream& strm, const TransactionState& state);
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

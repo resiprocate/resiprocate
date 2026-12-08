@@ -53,6 +53,14 @@ class ConnectionBase
 
       void addAdditionalFailureString(const Data& additionalFailureString);
 
+      /** Call before deleting a connection that we close ourselves (transport shutdown, gc of
+          an idle connection, or a CloseConnection request), rather than because the peer
+          failed.  The peer may still be up then, and may answer requests already sent on
+          this connection over a new one (RFC 3261 section 18.2.2).  Passed on in the
+          ConnectionTerminated, so the transaction layer leaves requests sent to an outbound
+          flow on this connection to their timers instead of failing them at once. */
+      void setClosedLocally() { mClosedLocally = true; }
+
       enum { ChunkSize = 8192 }; // !jf! what is the optimal size here?
          // !dp! 8192 seems to be consistent with a multiple of a page size and
          //      also good for the larger SDP coming in with ICE attributes,
@@ -120,6 +128,7 @@ class ConnectionBase
       int mFailureSubCode;
       Data mFailureString;
       std::list<Data> mAdditionalFailureStrings;
+      bool mClosedLocally;
       Compression &mCompression;
       osc::Stack *mSigcompStack;
       osc::TcpStream *mSigcompFramer;

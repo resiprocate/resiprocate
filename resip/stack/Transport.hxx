@@ -244,7 +244,8 @@ class Transport : public FdSetIOObserver
                           TransportFailure::FailureReason failureReason, 
                           int failureSubCode, 
                           const Data& failureString, 
-                          const std::list<Data> additionalFailureStrings);
+                          const std::list<Data> additionalFailureStrings,
+                          bool closedLocally = false);
       void keepAlivePong(const Tuple& flow);
 
       /**

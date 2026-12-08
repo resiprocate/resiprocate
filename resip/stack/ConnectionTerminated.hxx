@@ -20,17 +20,19 @@ class ConnectionTerminated : public TransactionMessage
          TransportFailure::FailureReason failureReason, 
          int failureSubCode, 
          const Data& failureString, 
-         const std::list<Data>& additionalFailureStrings) :
+         const std::list<Data>& additionalFailureStrings,
+         bool closedLocally = false) :
          mFlow(flow), 
          mFailureReason(failureReason), 
          mFailureSubCode(failureSubCode), 
          mFailureString(failureString),
-         mAdditionalFailureStrings(additionalFailureStrings)
+         mAdditionalFailureStrings(additionalFailureStrings),
+         mClosedLocally(closedLocally)
       {
       }
       virtual const Data& getTransactionId() const { resip_assert(0); return Data::Empty; }
       virtual bool isClientTransaction() const { resip_assert(0); return false; }
-      virtual Message* clone() const { return new ConnectionTerminated(mFlow, mFailureReason, mFailureSubCode, mFailureString, mAdditionalFailureStrings); }
+      virtual Message* clone() const { return new ConnectionTerminated(mFlow, mFailureReason, mFailureSubCode, mFailureString, mAdditionalFailureStrings, mClosedLocally); }
       virtual EncodeStream& encode(EncodeStream& strm) const
       {
          encodeBrief(strm);
@@ -46,6 +48,10 @@ class ConnectionTerminated : public TransactionMessage
          strm << "ConnectionTerminated: flow=" << mFlow
               << ", failureReason=" << TransportFailure::failureReasonToString(mFailureReason)
               << ", failureSubCode=" << mFailureSubCode;
+         if (mClosedLocally)
+         {
+            strm << ", closedLocally";
+         }
          return strm;
       }
 
@@ -55,6 +61,9 @@ class ConnectionTerminated : public TransactionMessage
       int getFailureSubCode() const { return mFailureSubCode; }
       const Data& getFailureString() const { return mFailureString; }
       const std::list<Data>& getAdditionalFailureStrings() const { return mAdditionalFailureStrings; }
+      /// We closed the connection ourselves (shutdown, gc, or a request to close it): the peer
+      /// did not fail.  See ConnectionBase::setClosedLocally().
+      bool isClosedLocally() const { return mClosedLocally; }
 
    private:
       const Tuple mFlow;
@@ -62,6 +71,7 @@ class ConnectionTerminated : public TransactionMessage
       int mFailureSubCode;
       const Data mFailureString;
       const std::list<Data> mAdditionalFailureStrings;  // Note:  SSL certificate validation callback errors end up here
+      const bool mClosedLocally;
 };
 
 }
@@ -69,6 +79,8 @@ class ConnectionTerminated : public TransactionMessage
 #endif
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
+ * 
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * 
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions

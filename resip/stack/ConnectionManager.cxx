@@ -13,6 +13,7 @@
 #include "rutil/Inserter.hxx"
 
 #include <vector>
+#include <climits>
 
 using namespace resip;
 using namespace std;
@@ -22,14 +23,16 @@ using namespace std;
 uint64_t ConnectionManager::MinimumGcAge = 1;  // in milliseconds
 uint64_t ConnectionManager::MinimumGcHeadroom = 0;
 bool ConnectionManager::EnableAgressiveGc = false;
+uint64_t ConnectionManager::AgressiveGcIntervalMs = 5000;
 
-ConnectionManager::ConnectionManager() : 
+ConnectionManager::ConnectionManager() :
    mHead(0,Tuple(),0,Compression::Disabled, false),
    mWriteHead(ConnectionWriteList::makeList(&mHead)),
    mReadHead(ConnectionReadList::makeList(&mHead)),
    mLRUHead(ConnectionLruList::makeList(&mHead)),
    mFlowTimerLRUHead(FlowTimerLruList::makeList(&mHead)),
-   mPollGrp(0)
+   mPollGrp(0),
+   mNextGcMs(Timer::getTimeMs() + AgressiveGcIntervalMs)
 {
    DebugLog(<<"ConnectionManager::ConnectionManager() called ");
 }
@@ -48,6 +51,7 @@ ConnectionManager::closeConnections()
 {
    while (!mAddrMap.empty())
    {
+      mAddrMap.begin()->second->setClosedLocally();
       delete mAddrMap.begin()->second;
    }
 }
@@ -200,8 +204,12 @@ ConnectionManager::addConnection(Connection* connection)
    }
    mLRUHead->push_back(connection);
 
-   // Garbage collect old connections if agressive is enabled
-   if(EnableAgressiveGc)
+   // Garbage collect old connections if agressive is enabled.  When it runs on a timer
+   // (AgressiveGcIntervalMs), that is enough, and a burst of new connections (e.g. after a
+   // network outage) doesn't run it once per connection.  The exception is MinimumGcHeadroom:
+   // descriptors can run out within one interval during such a burst, so it is checked on
+   // every new connection.
+   if(EnableAgressiveGc && (AgressiveGcIntervalMs == 0 || MinimumGcHeadroom > 0))
    {
       gc(MinimumGcAge, 0);  // cleanup all connections that haven't seen data in last x ms
    }
@@ -260,6 +268,7 @@ ConnectionManager::gc(uint64_t relThreshold, unsigned int maxToRemove)
          InfoLog(<< "recycling connection: " << discard << " " << discard->getSocket());
          // iterate before removing
          ++i;
+         discard->setClosedLocally();  // idle, not failed
          delete discard;
          numRemoved++;
       }
@@ -285,6 +294,7 @@ ConnectionManager::gc(uint64_t relThreshold, unsigned int maxToRemove)
             InfoLog(<< "recycling flow-timer enabled connection: " << discard << " " << discard->getSocket());
             // iterate before removing
             ++i2;
+            // not closed locally: its keepalives stopped, so the peer failed
             delete discard;
             numRemoved++;
          }
@@ -328,6 +338,37 @@ ConnectionManager::gc(uint64_t relThreshold, unsigned int maxToRemove)
    return numRemoved;
 }
 
+void
+ConnectionManager::processPeriodicGc()
+{
+   // Without this, gc() runs only when a connection is added (or descriptors run out), so a
+   // connection that goes silent, such as a flow-timer connection whose keepalives stopped,
+   // stays open for as long as no new connection arrives.  With nothing to close, a run is
+   // a clock read and a look at the oldest entry of each list.
+   if (!EnableAgressiveGc || AgressiveGcIntervalMs == 0)
+   {
+      return;
+   }
+   uint64_t now = Timer::getTimeMs();
+   if (now < mNextGcMs)
+   {
+      return;
+   }
+   mNextGcMs = now + AgressiveGcIntervalMs;
+   gc(MinimumGcAge, 0);
+}
+
+unsigned int
+ConnectionManager::getTimeTillNextGcMs() const
+{
+   if (!EnableAgressiveGc || AgressiveGcIntervalMs == 0)
+   {
+      return UINT_MAX;
+   }
+   uint64_t now = Timer::getTimeMs();
+   return now >= mNextGcMs ? 0 : (unsigned int)resipMin(mNextGcMs - now, (uint64_t)UINT_MAX);
+}
+
 unsigned int
 ConnectionManager::gcWithTarget(unsigned int target)
 {
@@ -362,6 +403,7 @@ ConnectionManager::gcWithTarget(unsigned int target)
       }
       resip_assert(discard);
       WarningLog(<< "recycling LRU connection: " << discard << " " << discard->getSocket());
+      discard->setClosedLocally();  // closed to free a descriptor, not failed
       delete discard;
       target--;
    }
@@ -479,6 +521,7 @@ ConnectionManager::invokeAfterSocketCreationFunc() const
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c)
  * 
  * Redistribution and use in source and binary forms, with or without

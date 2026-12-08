@@ -9,6 +9,9 @@
 
 #include "rutil/ConsumerFifoBuffer.hxx"
 
+#include <map>
+#include <set>
+
 namespace resip
 {
 
@@ -19,6 +22,7 @@ class StatisticsManager;
 class SipStack;
 class Compression;
 class FdPollGrp;
+class TransactionState;
 
 class TransactionController
 {
@@ -145,6 +149,14 @@ class TransactionController
       // Used to decide which transport to send a sip message on. 
       TransportSelector mTransportSelector;
 
+      // Client transactions (not CANCELs) that sent their request to an RFC 5626 outbound
+      // flow, by the flow's FlowKey, until they end or an INVITE gets a 2xx.  If the flow's
+      // connection fails, those still waiting for a final response are failed at once (see
+      // TransactionState::processConnectionTerminated).
+      typedef std::map<FlowKey, std::set<TransactionState*> > FlowTransactionMap;
+      // Declared before the TransactionMaps, whose destructors delete what is left in them.
+      FlowTransactionMap mFlowTransactions;
+
       // stores all of the transactions that are currently active in this stack 
       TransactionMap mClientTransactionMap;
       TransactionMap mServerTransactionMap;
@@ -176,6 +188,7 @@ class TransactionController
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026 SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2004 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

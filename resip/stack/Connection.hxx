@@ -139,6 +139,7 @@ class Connection : public ConnectionBase,
       Connection(const Connection&);
       Connection& operator=(const Connection&);
       bool mIsServer;
+      bool mWsCloseReceived;  // the peer sent a WebSocket Close
 };
 
 EncodeStream& 

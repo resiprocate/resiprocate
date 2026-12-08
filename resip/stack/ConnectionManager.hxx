@@ -31,9 +31,17 @@ class ConnectionManager
           more aggressively close connections */
       static uint64_t MinimumGcHeadroom;
       /** Enable Agressive Connection Garbage Collection to have resip
-          perform garbage collection on every new connection.  If disabled
-          then garbage collection is only performed if we run out of Fd's */
+          perform garbage collection every AgressiveGcIntervalMs, so that idle
+          connections and flow-timer connections whose keepalives have stopped
+          are closed even when no new connection arrives.  If
+          AgressiveGcIntervalMs is 0, or MinimumGcHeadroom is set, it is also
+          performed on every new connection.  If disabled then garbage
+          collection is only performed if we run out of Fd's */
       static bool EnableAgressiveGc;
+      /** How often (in ms) the transport runs garbage collection when
+          EnableAgressiveGc is set.  0 runs it on every new connection
+          instead (the behaviour before this setting existed). */
+      static uint64_t AgressiveGcIntervalMs;
 
       ConnectionManager();
       ~ConnectionManager();
@@ -65,6 +73,12 @@ class ConnectionManager
       unsigned int gc(uint64_t threshold, unsigned int maxToRemove);
       unsigned int gcWithTarget(unsigned int target);
 
+      /// runs gc(MinimumGcAge, 0) if EnableAgressiveGc is set and AgressiveGcIntervalMs has passed
+      /// since the last periodic run; called from the transport's process()
+      void processPeriodicGc();
+      /// ms until processPeriodicGc() has work to do, UINT_MAX if periodic gc is off
+      unsigned int getTimeTillNextGcMs() const;
+
       /// move to youngest 
       void touch(Connection* connection);
       void moveToFlowTimerLru(Connection *connection);
@@ -86,6 +100,9 @@ class ConnectionManager
 
       /// collection for epoll
       FdPollGrp* mPollGrp;
+
+      /// when the next periodic gc is due (Timer::getTimeMs())
+      uint64_t mNextGcMs;
       //<<---------------------------------
 
       friend class TcpBaseTransport;
@@ -98,6 +115,7 @@ class ConnectionManager
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

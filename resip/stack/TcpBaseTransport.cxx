@@ -239,6 +239,7 @@ TcpBaseTransport::processListen()
       else if(false == c->isServer())
       {
          InfoLog( << "Have client connection for " << tuple << ", but got server one, recreate connection" );
+         c->setClosedLocally();
          delete c;
          createConnection(tuple, sock, true);
       }
@@ -488,6 +489,12 @@ TcpBaseTransport::process()
    // recursion here if connection starts doing anything fancy.
    // For backward-compat when not-epoll, don't handle transmit synchronously
    // now, but rather wait for the process() call
+   
+   // Before the writes, so a write meant for a connection about to be closed opens a new one
+   // (or fails at once, for a flow) instead of being queued on it and failed when it closes.
+   // Before the flush, so the ConnectionTerminated of a closed connection goes out now.
+   mConnectionManager.processPeriodicGc();
+
    if (mPollGrp)
    {
        processAllWriteRequests();
@@ -506,6 +513,9 @@ TcpBaseTransport::process(FdSet& fdSet)
    drainDscpRefresh();
 
    resip_assert( mPollGrp==NULL );
+
+   // Before the writes: see process()
+   mConnectionManager.processPeriodicGc();
 
    processAllWriteRequests();
 
@@ -548,7 +558,10 @@ TcpBaseTransport::drainListenQueue()
 unsigned int
 TcpBaseTransport::getTimeTillNextProcessMS()
 {
-   return (mPollGrp && mListenQueuePending) ? ListenRetryMs : UINT_MAX;
+   unsigned int ms = (mPollGrp && mListenQueuePending) ? ListenRetryMs : UINT_MAX;
+   // Wake up in time for the periodic connection gc (only when EnableAgressiveGc is set and
+   // AgressiveGcIntervalMs is not 0)
+   return resipMin(ms, mConnectionManager.getTimeTillNextGcMs());
 }
 
 void
@@ -571,6 +584,7 @@ TcpBaseTransport::invokeAfterSocketCreationFunc() const
 /* ====================================================================
  * The Vovida Software License, Version 1.0
  *
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
