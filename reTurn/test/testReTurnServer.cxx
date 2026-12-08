@@ -73,22 +73,25 @@ static const char* const keyFile = "testReTurnServer_server.key";
 static const char* const usersFile = "testReTurnServer_users.txt";
 static const char* const defaultConfig = "testReTurnServer_default.config";
 static const char* const noTls12Config = "testReTurnServer_notls12.config";
-static const unsigned short turnPort = 45478;      // UDP and TCP
-static const unsigned short tlsPort = 45349;
-static const unsigned short noTls12TurnPort = 45480;
-static const unsigned short noTls12TlsPort = 45351;
+// The servers' ports are below the ephemeral ranges (Windows and macOS 49152-, Linux 32768-), so
+// no client's connection can be on one of them, open or in TIME_WAIT, when a server binds it; and
+// above the ports testRelayPortInUse looks through (20000-29999)
+static const unsigned short turnPort = 31478;      // UDP and TCP
+static const unsigned short tlsPort = 31349;
+static const unsigned short noTls12TurnPort = 31480;
+static const unsigned short noTls12TlsPort = 31351;
 static const char* const idleConfig = "testReTurnServer_idle.config";
-static const unsigned short idleTurnPort = 45482;
-static const unsigned short idleTlsPort = 45353;
+static const unsigned short idleTurnPort = 31482;
+static const unsigned short idleTlsPort = 31353;
 static const char* const relayPortsConfig = "testReTurnServer_relayports.config";
-static const unsigned short relayPortsTurnPort = 45486;
-static const unsigned short relayPortsTlsPort = 45357;
+static const unsigned short relayPortsTurnPort = 31486;
+static const unsigned short relayPortsTlsPort = 31357;
 static const char* const limitsConfig = "testReTurnServer_limits.config";
-static const unsigned short limitsTurnPort = 45484;
-static const unsigned short limitsTlsPort = 45355;
+static const unsigned short limitsTurnPort = 31484;
+static const unsigned short limitsTlsPort = 31355;
 static const char* const noLocalPeersConfig = "testReTurnServer_nolocalpeers.config";
-static const unsigned short noLocalPeersTurnPort = 45488;
-static const unsigned short noLocalPeersTlsPort = 45359;
+static const unsigned short noLocalPeersTurnPort = 31488;
+static const unsigned short noLocalPeersTlsPort = 31359;
 static const asio::ip::address localhost = asio::ip::make_address("127.0.0.1");
 
 // A local TCP port that's free now, for a client asked to use a given port.  (Not a fixed one: a
