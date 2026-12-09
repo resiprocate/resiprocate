@@ -5,6 +5,8 @@
 //  - a REGISTER is challenged whenever the address of record in its To header is one of ours,
 //    whatever the From header says (RFC 3261 section 10.2), otherwise a foreign From would be
 //    enough to write another subscriber's bindings without authenticating
+//  - a REGISTER whose To header does not parse is challenged too, since we cannot tell whose
+//    bindings it would write
 //
 // requiresChallenge is called directly, as ServerAuthManager::handle does for a request that
 // carries no credentials of ours.
@@ -104,6 +106,32 @@ makeRequest(const Data& method, const Data& fromAor, const Data& toAor)
    return msg;
 }
 
+// A REGISTER whose To header holds a URI with a non-numeric port, so the angle brackets stay
+// balanced and MsgHeaderScanner frames the message, but Uri::parse fails at ParseBuffer::uInt32
+// ("Expected a digit") and isWellFormed is false. Nothing here depends on USE_IPV6.
+static unique_ptr<SipMessage>
+makeRegisterWithMalformedTo(const Data& fromAor, const Data& toAor)
+{
+   const Data text("REGISTER sip:" + myDomain + " SIP/2.0\r\n"
+                   "Via: SIP/2.0/UDP 127.0.0.1:5060;branch=z9hG4bK-serverauthtest\r\n"
+                   "Max-Forwards: 70\r\n"
+                   "To: <sip:" + toAor + ":notaport>\r\n"
+                   "From: <sip:" + fromAor + ">;tag=serverauthtest\r\n"
+                   "Call-ID: serverauthtest@127.0.0.1\r\n"
+                   "CSeq: 1 REGISTER\r\n"
+                   "Contact: <sip:127.0.0.1:5060>\r\n"
+                   "Content-Length: 0\r\n"
+                   "\r\n");
+   unique_ptr<SipMessage> msg(SipMessage::make(text, true /* isExternal */));
+   if (!msg)
+   {
+      cerr << "Could not frame:" << endl << text << endl;
+      exit(1);
+   }
+   CHECK(!msg->header(h_To).isWellFormed());
+   return msg;
+}
+
 static void
 testEverythingChallengedByDefault(DialogUsageManager& dum)
 {
@@ -138,6 +166,10 @@ testRegisterForLocalAorIsChallenged(DialogUsageManager& dum)
 
    // The From header is still enough on its own.
    CHECK(manager.challengeRequired(*makeRequest("REGISTER", "alice@" + myDomain, "bob@" + otherDomain)) == True);
+
+   // A To header we cannot read is no basis for an exemption, so fail closed rather than fall
+   // back to the From header.
+   CHECK(manager.challengeRequired(*makeRegisterWithMalformedTo("alice@" + otherDomain, "bob@" + otherDomain)) == True);
 }
 
 int
