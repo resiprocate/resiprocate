@@ -43,7 +43,13 @@ AmIResponsible::process(RequestContext& context)
    resip_assert (!request.exists(h_Routes) || 
            request.header(h_Routes).empty());
   
-   // Topmost route had a flow-token; this is our problem
+   // Topmost route named an outbound binding with no flow to us
+   if(context.rejectIfTopRouteBindingHasNoFlow())
+   {
+      return SkipAllChains;
+   }
+
+   // Topmost route had a flow-token (or a binding token, and this is its flow); this is our problem
    if(context.isTopRouteFlowTupleSet())
    {
       std::unique_ptr<Target> target(new Target(request.header(h_RequestLine).uri()));
@@ -149,6 +155,7 @@ AmIResponsible::process(RequestContext& context)
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

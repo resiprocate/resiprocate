@@ -487,6 +487,7 @@
     <ClCompile Include="monkeys\DigestAuthenticator.cxx" />
     <ClCompile Include="monkeys\IsTrustedNode.cxx" />
     <ClCompile Include="monkeys\LocationServer.cxx" />
+    <ClCompile Include="OutboundFlowTable.cxx" />
     <ClCompile Include="OutboundTarget.cxx" />
     <ClCompile Include="monkeys\OutboundTargetHandler.cxx" />
     <ClCompile Include="Plugin.cxx" />
@@ -566,6 +567,7 @@
     <ClInclude Include="monkeys\DigestAuthenticator.hxx" />
     <ClInclude Include="monkeys\IsTrustedNode.hxx" />
     <ClInclude Include="monkeys\LocationServer.hxx" />
+    <ClInclude Include="OutboundFlowTable.hxx" />
     <ClInclude Include="OutboundTarget.hxx" />
     <ClInclude Include="monkeys\OutboundTargetHandler.hxx" />
     <ClInclude Include="Plugin.hxx" />

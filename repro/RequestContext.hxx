@@ -7,6 +7,7 @@
 #include "resip/stack/Uri.hxx"
 #include "repro/ProcessorChain.hxx"
 #include "repro/ResponseContext.hxx"
+#include "repro/OutboundFlowTable.hxx"  // OutboundBinding
 #include "resip/stack/NameAddr.hxx"
 #include "resip/stack/Token.hxx"
 #include "repro/ResponseContext.hxx"
@@ -61,6 +62,14 @@ class RequestContext
       resip::NameAddr& getTopRoute();
       bool isTopRouteFlowTupleSet();
       resip::Tuple& getTopRouteFlowTuple();
+      /// True if the top Route had a valid binding token.  The flow tuple is then the binding's
+      /// current flow, if it has one.
+      bool isTopRouteBindingSet() const { return mTopRouteBindingSet; }
+      const OutboundBinding& getTopRouteBinding() const { return mTopRouteBinding; }
+      /** If the top Route named a binding that has no flow to this proxy, responds 481 (the UA cannot
+          be reached for this dialog) and returns true.  The monkeys that route by the top Route call
+          this first. */
+      bool rejectIfTopRouteBindingHasNoFlow();
       const resip::Data& getDigestRealm();
             
       virtual void send(resip::SipMessage& msg);
@@ -101,6 +110,8 @@ class RequestContext
       resip::NameAddr mTopRoute;
       bool mTopRouteFlowTupleSet;       // Provided so caller can avoid needing to compare mTopRouteFlowTuple to and empty Tuple() to check if set or not
       resip::Tuple mTopRouteFlowTuple;  // extracted from mTopRoute if valid Flow-Token is present
+      bool mTopRouteBindingSet;         // mTopRoute had a valid binding token
+      OutboundBinding mTopRouteBinding;
       std::unique_ptr<ResponseContext> mResponseContext;
       bool mSessionCreatedEventSent;
       bool mSessionEstablishedEventSent;
@@ -132,6 +143,7 @@ operator<<(EncodeStream& strm, const repro::RequestContext& rc);
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

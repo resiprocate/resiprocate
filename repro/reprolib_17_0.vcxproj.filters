@@ -21,6 +21,7 @@
     <ClCompile Include="monkeys\IsTrustedNode.cxx" />
     <ClCompile Include="monkeys\LocationServer.cxx" />
     <ClCompile Include="monkeys\MessageSilo.cxx" />
+    <ClCompile Include="OutboundFlowTable.cxx" />
     <ClCompile Include="OutboundTarget.cxx" />
     <ClCompile Include="monkeys\OutboundTargetHandler.cxx" />
     <ClCompile Include="PersistentMessageQueue.cxx" />
@@ -91,6 +92,7 @@
     <ClInclude Include="monkeys\IsTrustedNode.hxx" />
     <ClInclude Include="monkeys\LocationServer.hxx" />
     <ClInclude Include="monkeys\MessageSilo.hxx" />
+    <ClInclude Include="OutboundFlowTable.hxx" />
     <ClInclude Include="OutboundTarget.hxx" />
     <ClInclude Include="monkeys\OutboundTargetHandler.hxx" />
     <ClInclude Include="PersistentMessageQueue.hxx" />

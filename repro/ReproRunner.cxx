@@ -49,6 +49,7 @@
 #include "repro/WebAdmin.hxx"
 #include "repro/WebAdminThread.hxx"
 #include "repro/Registrar.hxx"
+#include "repro/OutboundFlowTable.hxx"
 #include "repro/ReproAuthenticatorFactory.hxx"
 #include "repro/ReproServerAuthManager.hxx"
 #include "repro/RegSyncClient.hxx"
@@ -236,6 +237,7 @@ ReproRunner::ReproRunner()
    , mProxy(0)
    , mWebAdminThread(0)
    , mRegistrar(0)
+   , mOutboundFlowTable(0)
    , mPresenceServer(0)
    , mDum(0)
    , mDumThread(0)
@@ -542,6 +544,7 @@ ReproRunner::cleanupObjects()
    }
    mWebAdminList.clear();
    delete mProxy; mProxy = 0;
+   delete mOutboundFlowTable; mOutboundFlowTable = 0;  // after mRegistrar and mProxy, which use it
    delete mBaboons; mBaboons = 0;
    delete mLemurs; mLemurs = 0;
    delete mMonkeys; mMonkeys = 0;
@@ -1005,9 +1008,14 @@ ReproRunner::createDialogUsageManager()
    
    // Create DialogeUsageManager if Registrar or Certificate Server are enabled
    resip_assert(!mRegistrar);
+   resip_assert(!mOutboundFlowTable);
    resip_assert(!mDum);
    resip_assert(!mDumThread);
-   mRegistrar = new Registrar;
+   // Recreated on restart, with the stack: its flows are connections of the old stack.  It removes the
+   // outbound contacts registered over a flow from the registration database when the flow closes.
+   resip_assert(mRegistrationPersistenceManager);  // made in createDatastore
+   mOutboundFlowTable = new OutboundFlowTable(mRegistrationPersistenceManager);
+   mRegistrar = new Registrar(*mOutboundFlowTable);
    resip::MessageFilterRuleList ruleList;
    bool registrarEnabled = !mProxyConfig->getConfigBool("DisableRegistrar", false);
    bool certServerEnabled = mProxyConfig->getConfigBool("EnableCertServer", false);
@@ -1026,10 +1034,6 @@ ReproRunner::createDialogUsageManager()
       resip_assert(mRegistrationPersistenceManager);
       mDum->setServerRegistrationHandler(mRegistrar);
       mDum->setRegistrationPersistenceManager(mRegistrationPersistenceManager);
-
-      // Remove RFC 5626 outbound contacts as soon as their connection goes away
-      mRegistrar->setRegistrationDatabase(mRegistrationPersistenceManager);
-      mDum->registerForConnectionTermination(mRegistrar);
 
       // Install rules so that the registrar only gets REGISTERs
       resip::MessageFilterRule::MethodList methodList;
@@ -1175,8 +1179,10 @@ ReproRunner::createProxy()
 
    // Create main Proxy class
    resip_assert(!mProxy);
+   resip_assert(mOutboundFlowTable);  // made in createDialogUsageManager
    mProxy = new Proxy(*mSipStack, 
                       *mProxyConfig, 
+                      *mOutboundFlowTable,
                       *mMonkeys, 
                       *mLemurs, 
                       *mBaboons);

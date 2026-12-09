@@ -37,6 +37,7 @@ class Proxy;
 class WebAdmin;
 class WebAdminThread;
 class Registrar;
+class OutboundFlowTable;
 class CertServer;
 class RegSyncClient;
 class RegSyncServer;
@@ -115,6 +116,7 @@ protected:
    std::list<WebAdmin*> mWebAdminList;
    WebAdminThread* mWebAdminThread;
    Registrar* mRegistrar;
+   OutboundFlowTable* mOutboundFlowTable;  // filled by mRegistrar, read by mProxy
    PresenceServer* mPresenceServer;
    resip::DialogUsageManager* mDum;
    resip::ThreadIf* mDumThread;

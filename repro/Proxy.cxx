@@ -9,6 +9,7 @@
 #include "resip/stack/Dispatcher.hxx"
 
 #include "resip/stack/TransactionTerminated.hxx"
+#include "resip/stack/ConnectionTerminated.hxx"
 #include "resip/stack/ApplicationMessage.hxx"
 #include "resip/stack/SipStack.hxx"
 #include "resip/stack/Helper.hxx"
@@ -76,14 +77,17 @@ RequestContextFactory::createRequestContext(Proxy& proxy,
 
 Proxy::Proxy(SipStack& stack, 
              ProxyConfig& config,
+             OutboundFlowTable& outboundFlows,
              ProcessorChain& requestP, 
              ProcessorChain& responseP, 
              ProcessorChain& targetP) 
-   : TransactionUser(TransactionUser::RegisterForTransactionTermination),
+   : TransactionUser(TransactionUser::RegisterForTransactionTermination,
+                     TransactionUser::RegisterForConnectionTermination),  // keeps mOutboundFlows up to date
      mStack(stack), 
      mConfig(config),
      mRecordRoute(config.getConfigUri("RecordRouteUri", Uri())),
      mRecordRouteForced(config.getConfigBool("ForceRecordRouting", false)),
+     mBindingTokensEnabled(config.getConfigBool("EnableBindingTokens", false)),
      mPAssertedIdentityProcessing(config.getConfigBool("EnablePAssertedIdentityProcessing", false)),
      mNeverStripProxyAuthorizationHeaders(config.getConfigBool("NeverStripProxyAuthorizationHeaders", false)),
 #ifdef PACKAGE_VERSION
@@ -101,9 +105,16 @@ Proxy::Proxy(SipStack& stack,
      mRequestContextFactory(new RequestContextFactory),
      mSessionAccountingEnabled(config.getConfigBool("SessionAccountingEnabled", false)),
      mRegistrationAccountingEnabled(config.getConfigBool("RegistrationAccountingEnabled", false)),
-     mAccountingCollector(0)
+     mAccountingCollector(0),
+     mOutboundFlows(outboundFlows)
 {
-   FlowTokenSalt = Random::getCryptoRandom(20);   // 20-octet Crypto Random Key for Salting Flow Token HMACs
+   // Key for flow token and binding token HMACs.  Proxies that share it can each route a dialog that
+   // another one record-routed (see OutboundFlowTable::makeBindingToken), and tokens survive a restart.
+   FlowTokenSalt = config.getConfigData("FlowTokenSecret", Data::Empty);
+   if(FlowTokenSalt.empty())
+   {
+      FlowTokenSalt = Random::getCryptoRandom(20);   // 20-octet Crypto Random Key
+   }
 
    mFifo.setDescription("Proxy::mFifo");
 
@@ -190,6 +201,7 @@ Proxy::thread()
             SipMessage* sip = dynamic_cast<SipMessage*>(msg);
             ApplicationMessage* app = dynamic_cast<ApplicationMessage*>(msg);
             TransactionTerminated* term = dynamic_cast<TransactionTerminated*>(msg);
+            ConnectionTerminated* connTerm = dynamic_cast<ConnectionTerminated*>(msg);
          
             if (sip)
             {
@@ -547,6 +559,12 @@ Proxy::thread()
                   }
                }
                delete term;
+            }
+            else if (connTerm)
+            {
+               // In-dialog requests can no longer be routed over this flow (see OutboundFlowTable)
+               mOutboundFlows.removeFlow(connTerm->getFlow());
+               delete connTerm;
             }
             else
             {

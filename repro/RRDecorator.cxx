@@ -36,7 +36,8 @@ RRDecorator::RRDecorator(const Proxy& proxy,
                          bool hasInboundFlowToken,
                          bool forceRecordRouteEnabled,
                          bool doPath,
-                         bool isOriginalSenderBehindNAT) :
+                         bool isOriginalSenderBehindNAT,
+                         const resip::Data& outboundBindingToken) :
    mProxy(proxy),
    mAddedRecordRoute(0),
    mAlreadySingleRecordRouted(alreadySingleRecordRouted),
@@ -45,7 +46,8 @@ RRDecorator::RRDecorator(const Proxy& proxy,
    mDoPath(doPath),
    mIsOriginalSenderBehindNAT(isOriginalSenderBehindNAT),
    mReceivedTransportTuple(receivedTransportTuple),
-   mReceivedTransportRecordRoute(receivedTransportRecordRoute)
+   mReceivedTransportRecordRoute(receivedTransportRecordRoute),
+   mOutboundBindingToken(outboundBindingToken)
 {}
 
 RRDecorator::~RRDecorator()
@@ -145,10 +147,20 @@ RRDecorator::singleRecordRoute(resip::SipMessage& request,
       // .bwc. If our target has an outbound flow to us, we need to put a flow
       // token in a Record-Route.
       resip::Helper::massageRoute(request,rt);
-      resip::Data binaryFlowToken;
-      resip::Tuple::writeBinaryToken(destination, binaryFlowToken, Proxy::FlowTokenSalt);
-      
-      rt.uri().user()=binaryFlowToken.base64encode();
+      if(destination.onlyUseExistingConnection && !mOutboundBindingToken.empty())
+      {
+         // The target is a registered RFC 5626 binding: name the binding, not this flow, so the
+         // dialog's later requests go over whatever flow the binding has then (see
+         // OutboundFlowTable::makeBindingToken)
+         rt.uri().user()=mOutboundBindingToken;
+      }
+      else
+      {
+         resip::Data binaryFlowToken;
+         resip::Tuple::writeBinaryToken(destination, binaryFlowToken, Proxy::FlowTokenSalt);
+
+         rt.uri().user()=binaryFlowToken.base64encode();
+      }
    }
    else
    {
@@ -279,3 +291,38 @@ RRDecorator::clone() const
 }
 
 } // of namespace repro
+
+
+/* ====================================================================
+
+ Copyright (c) 2026, SIP Spectrum, Inc. http://www.sipspectrum.com
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+ 3. Neither the name of SIP Spectrum nor the names of its contributors
+    may be used to endorse or promote products derived from this
+    software without specific prior written permission.
+
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+ ==================================================================== */

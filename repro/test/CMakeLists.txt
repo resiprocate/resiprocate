@@ -37,3 +37,7 @@ endfunction()
 reprolib_test(testSqlDb testSqlDb.cxx)
 
 reprolib_test(testWsConnectionValidator testWsConnectionValidator.cxx)
+
+reprolib_test(testBindingToken testBindingToken.cxx)
+
+reprolib_test(testOutboundFlowTable testOutboundFlowTable.cxx)

@@ -5,6 +5,7 @@
 #include "repro/Proxy.hxx"
 #include "repro/ProxyConfig.hxx"
 #include "repro/Registrar.hxx"
+#include "repro/OutboundFlowTable.hxx"
 #include "repro/ProcessorChain.hxx"
 #include "repro/Store.hxx"
 #include "resip/stack/Dispatcher.hxx"
@@ -75,7 +76,8 @@ class TestRepro : public TestProxy
       resip::EventThreadInterruptor* mInterruptor;
       resip::SipStack* mStack;
       resip::EventStackThread* mStackThread;
-      
+
+      repro::OutboundFlowTable mOutboundFlows;  // before mRegistrar and mProxy, which use it
       repro::Registrar mRegistrar;
       std::shared_ptr<resip::MasterProfile> mProfile;
       repro::AbstractDb* mDb;

@@ -104,6 +104,7 @@ set(INCLUDES
    monkeys/RequestFilter.hxx
    monkeys/MessageSilo.hxx
    MySqlDb.hxx
+   OutboundFlowTable.hxx
    OutboundTarget.hxx
    PersistentMessageQueue.hxx
    Plugin.hxx
@@ -185,6 +186,7 @@ add_library(reprolib
    UserAuthGrabber.cxx
    XmlRpcConnection.cxx
    XmlRpcServerBase.cxx
+   OutboundFlowTable.cxx
    OutboundTarget.cxx
    PersistentMessageQueue.cxx
    QValueTarget.cxx

@@ -14,6 +14,7 @@
 #include "repro/RequestContext.hxx"
 #include "repro/TimerCMessage.hxx"
 #include "repro/ProxyConfig.hxx"
+#include "repro/OutboundFlowTable.hxx"
 
 namespace resip
 {
@@ -50,14 +51,20 @@ class RequestContextFactory
 class Proxy : public resip::TransactionUser, public resip::ThreadIf
 {
    public:
+      /** outboundFlows (not owned) is the table of outbound flows registered with this proxy, used to
+          route in-dialog requests by RFC 5626 binding tokens (see OutboundFlowTable::makeBindingToken).
+          Pass the table the Registrar fills in; the Proxy removes flows from it as their connections
+          close (it registers with the stack for connection termination).  A proxy with no registrar
+          passes an empty table: an in-dialog request with a binding token then gets a 481. */
       Proxy(resip::SipStack&,
             ProxyConfig& config,
+            OutboundFlowTable& outboundFlows,
             ProcessorChain& requestP, 
             ProcessorChain& responseP,
             ProcessorChain& targetP);
       virtual ~Proxy();
 
-      // Crypto Random Key for Salting Flow Token HMACs
+      // Key for flow token and binding token HMACs: the FlowTokenSecret setting, or random if it is not set
       static resip::Data FlowTokenSalt;
       static resip::KeyValueStore::KeyValueStoreKeyAllocator* getGlobalKeyValueStoreKeyAllocator();
       static resip::KeyValueStore::KeyValueStoreKeyAllocator* getRequestKeyValueStoreKeyAllocator();
@@ -69,6 +76,8 @@ class Proxy : public resip::TransactionUser, public resip::ThreadIf
       // Note:  These are not thread safe and should be called before run() only
       void setOptionsHandler(OptionsHandler* handler) noexcept;
       void setRequestContextFactory(std::unique_ptr<RequestContextFactory> requestContextFactory) noexcept;
+      // The outbound flow table passed to the constructor
+      OutboundFlowTable& getOutboundFlowTable() const noexcept { return mOutboundFlows; }
 
       virtual bool isShutDown() const;
       virtual void thread();
@@ -79,6 +88,13 @@ class Proxy : public resip::TransactionUser, public resip::ThreadIf
       const resip::NameAddr& getRecordRoute(unsigned int transportKey, bool* transportSpecific = 0) const;
       bool isUriTransportRecordRoute(const resip::Uri& uri) const;
       bool getRecordRouteForced() const { return mRecordRouteForced; }
+      // EnableBindingTokens: record-route outbound targets with a binding token (see
+      // OutboundFlowTable::makeBindingToken) rather than a flow token.  A proxy routes by binding
+      // tokens it receives either way.  ResponseContext only makes one when this proxy is the UA's
+      // registrar and the target is an RFC 5626 outbound registration (an OutboundTarget with
+      // mUseFlowRouting and an instance), which needs outbound support (DisableOutbound = false) and
+      // a Record-Route URI.  Independent of EnableFlowTokens; never used in a Path header (edge proxy).
+      bool getBindingTokensEnabled() const { return mBindingTokensEnabled; }
       void setRecordRouteForced(bool forced) { mRecordRouteForced = forced; }
 
       bool isPAssertedIdentityProcessingEnabled() { return mPAssertedIdentityProcessing; }
@@ -121,6 +137,7 @@ class Proxy : public resip::TransactionUser, public resip::ThreadIf
       mutable resip::Mutex mTransportRecordRouteMutex;
 
       bool mRecordRouteForced;
+      bool mBindingTokensEnabled;
       bool mPAssertedIdentityProcessing;
       bool mNeverStripProxyAuthorizationHeaders;
       resip::Data mServerText;
@@ -153,6 +170,7 @@ class Proxy : public resip::TransactionUser, public resip::ThreadIf
       bool mSessionAccountingEnabled;
       bool mRegistrationAccountingEnabled;
       AccountingCollector* mAccountingCollector;
+      OutboundFlowTable& mOutboundFlows;  // not owned
 
       // disabled
       Proxy();

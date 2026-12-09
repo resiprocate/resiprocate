@@ -50,6 +50,12 @@ StrictRouteFixup::process(RequestContext& context)
          return SkipAllChains;
       }
 
+      // Our Record-Route named an outbound binding with no flow to us
+      if(context.rejectIfTopRouteBindingHasNoFlow())
+      {
+         return SkipAllChains;
+      }
+
       // Do any required session accounting
       context.getProxy().doSessionAccounting(request, true /* received */, context);
 
@@ -73,6 +79,7 @@ StrictRouteFixup::process(RequestContext& context)
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

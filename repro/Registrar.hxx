@@ -5,8 +5,7 @@
 #include "resip/dum/DialogUsageManager.hxx"
 #include "resip/dum/InMemoryRegistrationDatabase.hxx"
 #include "resip/dum/MasterProfile.hxx"
-#include "resip/dum/Postable.hxx"
-#include "resip/dum/RegistrationPersistenceManager.hxx"
+#include "repro/OutboundFlowTable.hxx"
 
 namespace repro
 {
@@ -39,20 +38,17 @@ class RegistrarHandler
       virtual bool onQuery(resip::ServerRegistrationHandle, const resip::SipMessage& reg)=0;
 };
 
-// Also a Postable so it can be registered with DialogUsageManager::registerForConnectionTermination:
-// when the connection of an RFC 5626 outbound flow closes, the contacts registered over that flow are
-// removed straight away, instead of lingering until a call is routed to them and fails with a 430.
-class Registrar: public resip::ServerRegistrationHandler, public resip::Postable
+class Registrar: public resip::ServerRegistrationHandler
 {
    public:
-      Registrar();
+      /** outboundFlows (not owned) is kept up to date with the RFC 5626 outbound flows that REGISTERs
+          arrive over; pass the same table to the Proxy, which routes in-dialog requests by it.  When a
+          flow's connection closes the Proxy removes it from the table, which also removes the
+          contacts registered over it from the registration database (see OutboundFlowTable). */
+      explicit Registrar(OutboundFlowTable& outboundFlows);
       virtual ~Registrar();
 
       void setProxy(Proxy* proxy) { mProxy = proxy; }
-      void setRegistrationDatabase(resip::RegistrationPersistenceManager* db) { mRegDb = db; }
-
-      /// Receives ConnectionTerminated messages (takes ownership of the message).
-      virtual void post(resip::Message* msg);
 
       virtual void addRegistrarHandler(RegistrarHandler* handler);
 
@@ -63,9 +59,17 @@ class Registrar: public resip::ServerRegistrationHandler, public resip::Postable
       virtual void onQuery(resip::ServerRegistrationHandle, const resip::SipMessage& reg);
 
    private:
+      // Adds the outbound flows of an accepted REGISTER's contacts to mOutboundFlows
+      void recordOutboundFlows(resip::ServerRegistrationHandle sr, const resip::SipMessage& reg);
+
       std::list<RegistrarHandler*> mRegistrarHandlers;
       Proxy* mProxy;
-      resip::RegistrationPersistenceManager* mRegDb = nullptr;
+      OutboundFlowTable& mOutboundFlows;
+
+      // disabled
+      Registrar();
+      Registrar(const Registrar&);
+      Registrar& operator=(const Registrar&);
 };
 }
 #endif

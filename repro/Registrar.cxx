@@ -5,8 +5,6 @@
 #include "repro/Registrar.hxx"
 #include "repro/Proxy.hxx"
 #include "resip/dum/ServerRegistration.hxx"
-#include "resip/stack/ConnectionTerminated.hxx"
-#include <memory>
 #include "rutil/Logger.hxx"
 
 #define RESIPROCATE_SUBSYSTEM resip::Subsystem::REPRO
@@ -15,7 +13,9 @@ using namespace resip;
 using namespace repro;
 using namespace std;
 
-Registrar::Registrar() : mProxy(0)
+Registrar::Registrar(OutboundFlowTable& outboundFlows) :
+   mProxy(0),
+   mOutboundFlows(outboundFlows)
 {
 }
 
@@ -24,46 +24,22 @@ Registrar::~Registrar()
 }
 
 void
-Registrar::post(resip::Message* msg)
-{
-   std::unique_ptr<resip::Message> owned(msg);
-   const ConnectionTerminated* terminated = dynamic_cast<const ConnectionTerminated*>(msg);
-   if (!terminated || !mRegDb)
-   {
-      return;
-   }
-
-   // Only contacts registered with RFC 5626 outbound over exactly this flow are affected.  Other contacts
-   // have an address that can be reached by opening a new connection, so they are left to expire.  A client
-   // that already re-registered over a new flow has a different flow key, so it is not touched.
-   const Tuple& flow = terminated->getFlow();
-   resip::RegistrationPersistenceManager::UriList aors;
-   mRegDb->getAors(aors);
-   for (const resip::Uri& aor : aors)
-   {
-      resip::ContactList contacts;
-      mRegDb->getContacts(aor, contacts);
-      for (const resip::ContactInstanceRecord& rec : contacts)
-      {
-         if (rec.mRegId != 0 &&
-             rec.mReceivedFrom.onlyUseExistingConnection &&
-             rec.mReceivedFrom.getFlowKey() == flow.getFlowKey() &&   // flow key is not part of Tuple::operator==
-             rec.mReceivedFrom == flow)
-         {
-            InfoLog(<< "Flow terminated, removing outbound contact aor=" << aor
-                    << " contact=" << rec.mContact << " flow=" << flow);
-            mRegDb->lockRecord(aor);
-            mRegDb->removeContact(aor, rec);
-            mRegDb->unlockRecord(aor);
-         }
-      }
-   }
-}
-
-void
 Registrar::addRegistrarHandler(RegistrarHandler* handler)
 {
    mRegistrarHandlers.push_back(handler);
+}
+
+void
+Registrar::recordOutboundFlows(resip::ServerRegistrationHandle sr, const resip::SipMessage& reg)
+{
+   // ServerRegistration builds each contact's record with the flow the REGISTER arrived over - also for a
+   // contact being removed (expires=0), so an un-registration records the UA's current flow too.  The AOR
+   // is the one ServerRegistration registers the contacts under.
+   const Uri aor = reg.header(h_To).uri().getAorAsUri(reg.getSource().getType());
+   for (const resip::ContactInstanceRecord& rec : sr->getRequestContacts())
+   {
+      mOutboundFlows.addRegistration(aor, rec);
+   }
 }
 
 void 
@@ -83,6 +59,7 @@ Registrar::onRefresh(resip::ServerRegistrationHandle sr,
       {
          mProxy->doRegistrationAccounting(AccountingCollector::RegistrationRefreshed, reg);
       }
+      recordOutboundFlows(sr, reg);
       sr->accept();
    }
 }
@@ -104,6 +81,9 @@ Registrar::onRemove(resip::ServerRegistrationHandle sr,
       {
          mProxy->doRegistrationAccounting(AccountingCollector::RegistrationRemoved, reg);
       }
+      // The UA may keep its dialogs after un-registering (eg: while it drains): record the flow it
+      // un-registered over, which is its current one
+      recordOutboundFlows(sr, reg);
       sr->accept();
    }
 }
@@ -125,6 +105,8 @@ Registrar::onRemoveAll(resip::ServerRegistrationHandle sr,
       {
          mProxy->doRegistrationAccounting(AccountingCollector::RegistrationRemovedAll, reg);
       }
+      // "Contact: *" names no instance, and several UAs can share an AOR, so the outbound flow table
+      // is not changed: the flows it already has for this AOR stay until their connections close
       sr->accept();
    }
 }
@@ -146,6 +128,7 @@ Registrar::onAdd(resip::ServerRegistrationHandle sr,
       {
          mProxy->doRegistrationAccounting(AccountingCollector::RegistrationAdded, reg);
       }
+      recordOutboundFlows(sr, reg);
       sr->accept();
    }
 }

@@ -7,6 +7,8 @@
 namespace repro
 {
 
+class Target;
+
 class OutboundTargetHandler : public Processor
 {
    public:
@@ -16,6 +18,10 @@ class OutboundTargetHandler : public Processor
       virtual processor_action_t process(RequestContext &);
 
    protected:
+      /// For an in-dialog request routed by a binding token, whose flow failed: a target for the
+      /// same contact over another flow of that binding, or 0 if it has none.  Caller owns it.
+      Target* makeCurrentFlowTarget(RequestContext& rc, const Target& failed);
+
       resip::RegistrationPersistenceManager& mRegStore;
 };
 
@@ -26,6 +32,7 @@ class OutboundTargetHandler : public Processor
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

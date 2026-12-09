@@ -450,9 +450,27 @@ class TestSipEndPoint : public TestEndPoint, public TransportDriver::Client
          private:
             TestSipEndPoint* mEndPoint;
       };
-      friend class CloseTransport;     
+      friend class CloseTransport;
       CloseTransport* closeTransport();
       // JF
+
+      // Closes the connection that the triggering message (or, without one, the last message
+      // received) arrived on, as if this end point dropped it.  Unlike closeTransport, the end
+      // point can carry on: the next message it sends to that peer opens a new connection.
+      class CloseConnection : public Action
+      {
+         public:
+            CloseConnection(TestSipEndPoint* endPoint);
+            virtual void operator()(std::shared_ptr<Event> event);
+            virtual void operator()();
+            virtual resip::Data toString() const;
+
+         private:
+            void close(const resip::SipMessage& received);
+            TestSipEndPoint* mEndPoint;
+      };
+      friend class CloseConnection;
+      CloseConnection* closeConnection();
 
       class MessageExpectAction : public ExpectAction
       {

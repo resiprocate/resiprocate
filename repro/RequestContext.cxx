@@ -45,6 +45,7 @@ RequestContext::RequestContext(Proxy& proxy,
    mTransactionCount(1),
    mProxy(proxy),
    mTopRouteFlowTupleSet(false),
+   mTopRouteBindingSet(false),
    mResponseContext(new ResponseContext(*this)),
    mSessionCreatedEventSent(false),
    mSessionEstablishedEventSent(false),
@@ -822,11 +823,19 @@ RequestContext::forwardAck200(const resip::SipMessage& ack)
       
       mAck200ToRetransmit->header(h_Vias).push_front(Via());
 
-      // .bwc. Check for flow-token use
+      // .bwc. Check for flow-token use.  For a binding token, this is the binding's current flow
+      // (see removeTopRouteIfSelf).
       if(mTopRouteFlowTupleSet)
       {
          mAck200ToRetransmit->setDestination(mTopRouteFlowTuple);
       }
+   }
+
+   if(mTopRouteBindingSet && !mTopRouteFlowTupleSet)
+   {
+      InfoLog(<< "Dropping ACK to " << ack.header(h_RequestLine).uri() << ": its binding ("
+              << mTopRouteBinding.mAor << ") has no flow to this proxy");
+      return;
    }
 
    send(*mAck200ToRetransmit);
@@ -1041,8 +1050,38 @@ RequestContext::removeTopRouteIfSelf()
          }
       }
 
-      // Extract Flow Token from mTopRoute - if present
-      if (!mTopRoute.uri().user().empty())
+      // Extract Flow Token or binding token from mTopRoute - if present
+      if (OutboundFlowTable::isBindingToken(mTopRoute.uri().user()))
+      {
+         if (!OutboundFlowTable::parseBindingToken(mTopRoute.uri().user(), Proxy::FlowTokenSalt, mTopRouteBinding))
+         {
+            // Tampered with, or made by a proxy with a different FlowTokenSecret
+            WarningLog(<< "Invalid binding token in Route: " << mTopRoute
+                       << " (do all proxies have the same FlowTokenSecret?)");
+         }
+         else
+         {
+            mTopRouteBindingSet = true;
+            // The UA's last flow to this proxy (see OutboundFlowTable).  If it has none, the monkeys
+            // reject the request with a 481 (see rejectIfTopRouteBindingHasNoFlow).
+            Tuple flow;
+            uint32_t flowRegId = 0;
+            if (mProxy.getOutboundFlowTable().findFlow(mTopRouteBinding, 0, flow, flowRegId))
+            {
+               mTopRouteFlowTuple = flow;
+               mTopRouteFlowTuple.onlyUseExistingConnection = true;
+               mTopRouteFlowTupleSet = true;
+               DebugLog(<< "Binding token for " << mTopRouteBinding.mAor << " (reg-id " << mTopRouteBinding.mRegId
+                        << "): using flow " << mTopRouteFlowTuple << " (reg-id " << flowRegId << ")");
+            }
+            else
+            {
+               InfoLog(<< "Binding token for " << mTopRouteBinding.mAor << " (reg-id " << mTopRouteBinding.mRegId
+                       << "): no flow to this proxy");
+            }
+         }
+      }
+      else if (!mTopRoute.uri().user().empty())
       {
           resip::Tuple flowTuple(Tuple::makeTupleFromBinaryToken(mTopRoute.uri().user().base64decode(), Proxy::FlowTokenSalt));
           if (!(flowTuple == Tuple()))
@@ -1082,6 +1121,24 @@ Tuple&
 RequestContext::getTopRouteFlowTuple()
 {
    return mTopRouteFlowTuple;
+}
+
+bool
+RequestContext::rejectIfTopRouteBindingHasNoFlow()
+{
+   if(!mTopRouteBindingSet || mTopRouteFlowTupleSet)
+   {
+      return false;
+   }
+   // The UA is not registered with this proxy (any more), so it cannot be reached for this dialog.
+   // 481 ends the dialog (RFC 3261 section 12.2.1.2), as for a 430 from a failed flow (see
+   // ResponseContext::forwardBestResponse).
+   InfoLog(<< "Rejecting " << mOriginalRequest->methodStr() << " with 481: its binding ("
+           << mTopRouteBinding.mAor << ") has no flow to this proxy");
+   SipMessage response;
+   Helper::makeResponse(response, *mOriginalRequest, 481);
+   sendResponse(response);
+   return true;
 }
 
 const resip::Data&

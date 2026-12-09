@@ -2000,6 +2000,64 @@ TestSipEndPoint::closeTransport()
    return new CloseTransport(this);
 }
 
+TestSipEndPoint::CloseConnection::CloseConnection(TestSipEndPoint* endPoint)
+   : mEndPoint(endPoint)
+{
+}
+
+void
+TestSipEndPoint::CloseConnection::operator()(std::shared_ptr<Event> event)
+{
+   SipEvent* sipEvent = dynamic_cast<SipEvent*>(event.get());
+   if (sipEvent)
+   {
+      close(*sipEvent->getMessage());
+   }
+   else
+   {
+      operator()();
+   }
+}
+
+void
+TestSipEndPoint::CloseConnection::operator()()
+{
+   if (!mEndPoint->mLastMessage)
+   {
+      ErrLog(<< mEndPoint->getName() << ".closeConnection() needs a received message to know which connection to close");
+      throw AssertException("closeConnection requires a received message", __FILE__, __LINE__);
+   }
+   close(*mEndPoint->mLastMessage);
+}
+
+void
+TestSipEndPoint::CloseConnection::close(const SipMessage& received)
+{
+   resip_assert(mEndPoint->mTransport);
+   resip_assert(dynamic_cast<UdpTransport*>(mEndPoint->mTransport) == 0);
+
+   // The source of a received message carries the connection's flow key, so this closes that
+   // connection only.  It is queued behind anything already being sent on it (a response sent
+   // in the same chain is written first).
+   const Tuple& peer = received.getSource();
+   InfoLog(<< mEndPoint->getName() << " closing its connection to " << peer);
+   std::unique_ptr<SendData> close(mEndPoint->mTransport->makeSendData(peer, Data::Empty, Data::Empty));
+   close->command = SendData::CloseConnection;
+   mEndPoint->mTransport->send(std::move(close));
+}
+
+resip::Data
+TestSipEndPoint::CloseConnection::toString() const
+{
+   return mEndPoint->getName() + ".closeConnection()";
+}
+
+TestSipEndPoint::CloseConnection*
+TestSipEndPoint::closeConnection()
+{
+   return new CloseConnection(this);
+}
+
 
 TestSipEndPoint::MessageExpectAction::MessageExpectAction(TestSipEndPoint& from)
    : mEndPoint(from),

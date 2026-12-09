@@ -52,6 +52,7 @@ TfmProxyConfig::TfmProxyConfig(AbstractDb* db, const CommandLineParser& args, in
    insertConfigValue("TimerC", Data(timerC).c_str());
 
    insertConfigValue("ForceRecordRouting", "true");
+   insertConfigValue("EnableBindingTokens", "true");  // the outbound flow tests rely on them
    //insertConfigValue("RecordRouteUri", "sip:127.0.0.1:5060");  // Set below per transport
 }
 
@@ -88,7 +89,8 @@ TestRepro::TestRepro(const resip::Data& name,
    mStack(new SipStack(security, DnsStub::EmptyNameserverList, mInterruptor)),
 #endif
    mStackThread(new EventStackThread(*mStack, *mInterruptor, *mPollGrp)),
-   mRegistrar(),
+   mOutboundFlows(nullptr),  // as before, dead outbound contacts are not removed from mRegData when their flow closes
+   mRegistrar(mOutboundFlows),
    mProfile(std::make_shared<MasterProfile>()),
    mDb(new BerkeleyDb),
    mConfig(mDb, args, timerC),
@@ -100,6 +102,7 @@ TestRepro::TestRepro(const resip::Data& name,
    mRegData(),
    mProxy(*mStack, 
           mConfig,
+          mOutboundFlows,
           makeRequestProcessorChain(mRequestProcessors, mConfig, mAuthRequestDispatcher, mRegData, mStack),
           makeResponseProcessorChain(mResponseProcessors, mRegData),
           makeTargetProcessorChain(mTargetProcessors, mConfig)),

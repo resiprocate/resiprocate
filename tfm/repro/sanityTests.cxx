@@ -48,6 +48,7 @@ static const int WaitForCommandSpiral = 8000;  // Give more time since command i
 static const int WaitForResponse = 1000;
 static const int WaitForResponseSpiral = 8000; // Give more time since respond is going to spiral first
 static const int WaitForResponseLoop = 60000; // Give more time since respond is going to loop first
+static const int WaitForFlowFailure = 2000;  // Requests waiting on a failed outbound flow fail at once, well inside Timer B/F (32s) and Timer C
 static const int WaitForRegistration = 1000;
 static const int PauseTime = 100;
 static const int WaitForPause = 1100;
@@ -3959,7 +3960,323 @@ class TestHolder : public ReproFixture
           //        This means that this test case will fail.
           derek->expect(INVITE/500, from(proxy), WaitForResponseSpiral, derek->ack()),  // Give more time than just WaitForResponse - TCP connection failure detection can take some time
           WaitForEndOfTest);
-      ExecuteSequences();  
+      ExecuteSequences();
+   }
+
+   //*****************************Outbound (RFC 5626) flow failure tests*****************************//
+   // When an outbound flow (the connection a UA registered over) fails, repro fails the requests that
+   // are waiting for a response on it at once (430 Flow Failed), instead of waiting for Timer B, C or F.
+   // Endpoints never see the 430: repro forwards a 480 for a request outside a dialog, and a 481 for
+   // one inside a dialog.  The Record-Route facing an outbound UA names its registration binding (a
+   // binding token, enabled in TestRepro), not only the flow, so an in-dialog request goes over the
+   // UA's current flow: the new one if the UA has registered again.  repro keeps the last flow each
+   // UA registered or unregistered over (see OutboundFlowTable), so a UA that unregisters and keeps
+   // its calls can still be reached over it; a request whose UA has no flow left gets a 481.
+   // The UA drops its end of the flow with closeConnection(), which leaves it able to register again.
+
+   void registerJasonTcpWithOutbound()
+   {
+      Seq(jasonTcp->registerUserWithOutbound(60, jasonTcp->getDefaultContacts()),
+          jasonTcp->expect(REGISTER/407, from(proxy), WaitForResponse, jasonTcp->digestRespond()),
+          jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse, new CheckContacts(jasonTcp->getDefaultContacts(), 60)),
+          WaitForEndOfSeq);
+      ExecuteSequences();
+   }
+
+   void testInviteOutboundFlowFailsBeforeResponse()
+   {
+      WarningLog(<<"*!testInviteOutboundFlowFailsBeforeResponse!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               // jason drops the flow without answering: repro's client transaction is still in Calling
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, jasonTcp->closeConnection()),
+               derek->expect(INVITE/480, from(proxy), WaitForFlowFailure, derek->ack())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testInviteOutboundFlowFailsAfterRinging()
+   {
+      WarningLog(<<"*!testInviteOutboundFlowFailsAfterRinging!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               // jason rings and then drops the flow: repro's client transaction is in Proceeding, where
+               // only Timer C (minutes) would otherwise end it
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, chain(jasonTcp->ring(), jasonTcp->closeConnection())),
+               derek->expect(INVITE/180, contact(jasonTcp), WaitFor180, derek->noAction()),
+               derek->expect(INVITE/480, from(proxy), WaitForFlowFailure, derek->ack())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testNonInviteOutboundFlowFails()
+   {
+      WarningLog(<<"*!testNonInviteOutboundFlowFails!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->message(*jasonTcp, "Ping"),
+         derek->expect(MESSAGE/407, from(proxy), WaitForResponse, derek->digestRespond()),
+         // jason drops the flow without answering: Timer F would otherwise end it after 32s
+         jasonTcp->expect(MESSAGE, from(proxy), WaitForCommand, jasonTcp->closeConnection()),
+         derek->expect(MESSAGE/480, from(proxy), WaitForFlowFailure, derek->noAction()),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testInDialogRequestToFailedOutboundFlow()
+   {
+      WarningLog(<<"*!testInDialogRequestToFailedOutboundFlow!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, chain(jasonTcp->ring(), jasonTcp->answer())),
+               derek->expect(INVITE/180, contact(jasonTcp), WaitFor180, derek->noAction()),
+               derek->expect(INVITE/200, contact(jasonTcp), WaitForResponse, derek->ack()),
+               // jason's flow fails and jason does not register again.  The pause lets repro see the
+               // connection close before the BYE arrives.
+               jasonTcp->expect(ACK, from(proxy), WaitForAck, chain(jasonTcp->closeConnection(), derek->pause(500), derek->bye())),
+               derek->expect(BYE/481, from(proxy), 500 + WaitForFlowFailure, derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testInDialogRequestReroutedToNewOutboundFlow()
+   {
+      WarningLog(<<"*!testInDialogRequestReroutedToNewOutboundFlow!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, chain(jasonTcp->ring(), jasonTcp->answer())),
+               derek->expect(INVITE/180, contact(jasonTcp), WaitFor180, derek->noAction()),
+               derek->expect(INVITE/200, contact(jasonTcp), WaitForResponse, derek->ack()),
+               // jason's flow fails, and jason registers the same Contact again over a new connection.
+               // The Record-Route names jason's binding, so repro sends derek's BYE over the new flow.
+               jasonTcp->expect(ACK, from(proxy), WaitForAck,
+                                chain(jasonTcp->closeConnection(), jasonTcp->pause(500),
+                                      jasonTcp->registerUserWithOutbound(60, jasonTcp->getDefaultContacts()))),
+               jasonTcp->expect(REGISTER/407, from(proxy), 500 + WaitForResponse, jasonTcp->digestRespond()),
+               // bye(*jasonTcp) finds derek's dialog by jason's Contact: plain bye() looks it up from the
+               // triggering message, and this REGISTER/200 is not part of the call
+               jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse, derek->bye(*jasonTcp)),
+               jasonTcp->expect(BYE, from(proxy), WaitForFlowFailure, jasonTcp->ok()),
+               derek->expect(BYE/200, contact(jasonTcp), WaitForResponse, derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testInDialogRequestAfterOutboundUnregister()
+   {
+      WarningLog(<<"*!testInDialogRequestAfterOutboundUnregister!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, chain(jasonTcp->ring(), jasonTcp->answer())),
+               derek->expect(INVITE/180, contact(jasonTcp), WaitFor180, derek->noAction()),
+               derek->expect(INVITE/200, contact(jasonTcp), WaitForResponse, derek->ack()),
+               // jason unregisters but keeps the call and its connection, as a node does when it drains.
+               // The un-registration came over that connection, so it is still jason's flow, and
+               // repro sends the BYE over it.
+               jasonTcp->expect(ACK, from(proxy), WaitForAck,
+                                jasonTcp->registerUserWithOutbound(0, jasonTcp->getDefaultContacts())),
+               jasonTcp->expect(REGISTER/407, from(proxy), WaitForResponse, jasonTcp->digestRespond()),
+               jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse, derek->bye(*jasonTcp)),
+               jasonTcp->expect(BYE, from(proxy), WaitForResponse, jasonTcp->ok()),
+               derek->expect(BYE/200, contact(jasonTcp), WaitForResponse, derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testInDialogRequestAfterOutboundReRegisterAndUnregister()
+   {
+      WarningLog(<<"*!testInDialogRequestAfterOutboundReRegisterAndUnregister!*");
+
+      registerJasonTcpWithOutbound();
+
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, chain(jasonTcp->ring(), jasonTcp->answer())),
+               derek->expect(INVITE/180, contact(jasonTcp), WaitFor180, derek->noAction()),
+               derek->expect(INVITE/200, contact(jasonTcp), WaitForResponse, derek->ack()),
+               // jason's flow fails, and jason registers again over a new connection ...
+               jasonTcp->expect(ACK, from(proxy), WaitForAck,
+                                chain(jasonTcp->closeConnection(), jasonTcp->pause(500),
+                                      jasonTcp->registerUserWithOutbound(60, jasonTcp->getDefaultContacts()))),
+               jasonTcp->expect(REGISTER/407, from(proxy), 500 + WaitForResponse, jasonTcp->digestRespond()),
+               // ... then unregisters over it but keeps the call, as a node does when it drains.  The
+               // flow the call was set up over is gone and jason has no registration, but jason
+               // un-registered over the new flow, so repro sends derek's BYE over it.
+               jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse,
+                                jasonTcp->registerUserWithOutbound(0, jasonTcp->getDefaultContacts())),
+               jasonTcp->expect(REGISTER/407, from(proxy), WaitForResponse, jasonTcp->digestRespond()),
+               jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse, derek->bye(*jasonTcp)),
+               jasonTcp->expect(BYE, from(proxy), WaitForResponse, jasonTcp->ok()),
+               derek->expect(BYE/200, contact(jasonTcp), WaitForResponse, derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testAckForReInviteReroutedToNewOutboundFlow()
+   {
+      WarningLog(<<"*!testAckForReInviteReroutedToNewOutboundFlow!*");
+
+      registerJasonTcpWithOutbound();
+
+      // Set up the call, then jason's flow fails and jason registers the same Contact again over a new
+      // connection.
+      Seq
+      (
+         derek->invite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               jasonTcp->expect(INVITE, contact(derek), WaitForCommand, chain(jasonTcp->ring(), jasonTcp->answer())),
+               derek->expect(INVITE/180, contact(jasonTcp), WaitFor180, derek->noAction()),
+               derek->expect(INVITE/200, contact(jasonTcp), WaitForResponse, derek->ack()),
+               jasonTcp->expect(ACK, from(proxy), WaitForAck,
+                                chain(jasonTcp->closeConnection(), jasonTcp->pause(500),
+                                      jasonTcp->registerUserWithOutbound(60, jasonTcp->getDefaultContacts()))),
+               jasonTcp->expect(REGISTER/407, from(proxy), 500 + WaitForResponse, jasonTcp->digestRespond()),
+               jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse, jasonTcp->noAction())
+            )
+         ),
+         WaitForEndOfSeq
+      );
+      ExecuteSequences();
+
+      // derek's re-INVITE, and the ACK for its 200, must both go over jason's new flow.  The ACK is
+      // forwarded statelessly (not through the processor chains), and gets no response that could make
+      // repro try another flow: if it went to the old flow it would be lost, and jason would end the
+      // call when the ACK does not arrive.
+      Seq
+      (
+         derek->reInvite(*jasonTcp),
+         optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction())),
+         derek->expect(INVITE/407, from(proxy), WaitForResponse, chain(derek->ack(), derek->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(derek->expect(INVITE/100, from(proxy), WaitFor100, derek->noAction()))
+            ),
+            Sub
+            (
+               jasonTcp->expect(INVITE, contact(derek), WaitForFlowFailure, jasonTcp->answer()),
+               derek->expect(INVITE/200, contact(jasonTcp), WaitForResponse, derek->ack()),
+               jasonTcp->expect(ACK, from(proxy), WaitForAck, derek->bye(*jasonTcp)),
+               jasonTcp->expect(BYE, from(proxy), WaitForFlowFailure, jasonTcp->ok()),
+               derek->expect(BYE/200, contact(jasonTcp), WaitForResponse, derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
    }
 
    void testInviteClientDiesAfterFirstInvite()
@@ -11262,6 +11579,16 @@ class MyTestCase
          // TCP send errors 
          TEST(testTCPPreparseError);
          TEST(testTCPParseBufferError);
+
+         // Outbound (RFC 5626) flow failures
+         TEST(testInviteOutboundFlowFailsBeforeResponse);
+         TEST(testInviteOutboundFlowFailsAfterRinging);
+         TEST(testNonInviteOutboundFlowFails);
+         TEST(testInDialogRequestToFailedOutboundFlow);
+         TEST(testInDialogRequestReroutedToNewOutboundFlow);
+         TEST(testAckForReInviteReroutedToNewOutboundFlow);
+         TEST(testInDialogRequestAfterOutboundUnregister);
+         TEST(testInDialogRequestAfterOutboundReRegisterAndUnregister);
 
          // .bwc. This needs to come last, since it tears down one of the test-
          // user's transports.

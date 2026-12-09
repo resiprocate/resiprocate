@@ -17,6 +17,7 @@
 #include "repro/ResponseContext.hxx"
 #include "repro/RequestContext.hxx"
 #include "repro/RRDecorator.hxx"
+#include "repro/OutboundTarget.hxx"
 #include "repro/Ack200DoneMessage.hxx"
 #include "rutil/TransportType.hxx"
 
@@ -697,6 +698,27 @@ ResponseContext::insertRecordRoute(SipMessage& outgoing,
    // in, we do care though.)
    if(!doPathInstead || recordRouted)
    {
+      // A target that is a registered RFC 5626 binding (AOR, instance, reg-id) gets a binding token
+      // in the Record-Route facing it, rather than a flow token (see OutboundFlowTable::makeBindingToken)
+      resip::Data outboundBindingToken;
+      const OutboundTarget* outboundTarget = dynamic_cast<const OutboundTarget*>(target);
+      if(mRequestContext.mProxy.getBindingTokensEnabled() &&
+         !doPathInstead && outboundTarget && target->rec().mUseFlowRouting && !target->rec().mInstance.empty())
+      {
+         try
+         {
+            outboundBindingToken = OutboundFlowTable::makeBindingToken(
+               OutboundFlowTable::makeBinding(resip::Uri(outboundTarget->getAor()), target->rec().mInstance,
+                                              target->rec().mRegId),
+               Proxy::FlowTokenSalt);
+         }
+         catch(resip::ParseException&)
+         {
+            // The location server made the AOR from the Request-URI, so this should not happen
+            WarningLog(<< "Can't make a binding token for unparsable AOR " << outboundTarget->getAor()
+                       << ": using a flow token");
+         }
+      }
       std::unique_ptr<resip::MessageDecorator> rrDecorator(
                                  new RRDecorator(mRequestContext.mProxy,
                                                 receivedTransportTuple,
@@ -705,7 +727,8 @@ ResponseContext::insertRecordRoute(SipMessage& outgoing,
                                                 !inboundFlowToken.empty(),
                                                 mRequestContext.mProxy.getRecordRouteForced(),
                                                 doPathInstead,
-                                                mIsClientBehindNAT));
+                                                mIsClientBehindNAT,
+                                                outboundBindingToken));
       outgoing.addOutboundDecorator(std::move(rrDecorator));
    }
 }
@@ -1523,6 +1546,21 @@ ResponseContext::CompareStatus::operator()(const resip::SipMessage& lhs, const r
 void
 ResponseContext::forwardBestResponse()
 {
+   if(mBestResponse.header(h_StatusLine).statusCode() == 430)
+   {
+      // 430 (Flow Failed) is for proxies: "Endpoints should never receive a 430 response" (RFC 5626
+      // section 11.5), and one that does treats it as a 400, which does not end a dialog.  Here it
+      // means every flow we tried is gone (an in-dialog request is only sent elsewhere if the UA
+      // has registered a new flow - see OutboundTargetHandler).  In a dialog, send 481 instead: the
+      // UA cannot be reached for this dialog any more, and a 481 ends it (RFC 3261 section
+      // 12.2.1.2).  A non-INVITE 408 would do the same, but is not forwarded (see below), so the
+      // UA would only find out at its own timeout.  Outside a dialog, send 480.
+      const bool inDialog = mRequestContext.getOriginalRequest().header(h_To).exists(p_tag);
+      InfoLog(<< "Converting best response 430 to " << (inDialog ? 481 : 480) << " before forwarding it");
+      mBestResponse.header(h_StatusLine).statusCode() = inDialog ? 481 : 480;
+      mBestResponse.header(h_StatusLine).reason() = inDialog ? "Call/Transaction Does Not Exist" : "Temporarily Unavailable";
+   }
+
    InfoLog (<< "Forwarding best response: " << mBestResponse.brief());
 
    Tokens reasons;
@@ -1578,7 +1616,7 @@ repro::operator<<(EncodeStream& strm, const ResponseContext& rc)
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
- * Copyright (c) 2026, SIP Spectrum, Inc. https://sipspectrum.com
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without
