@@ -78,6 +78,12 @@ class ClientAuthManager
             
             State mState;
             unsigned int mNonceCount;
+            // Consecutive stale=true challenges answered since the realm was last (re)started or succeeded.
+            // A server that keeps answering with stale=true and a new nonce (for instance when our password is
+            // wrong) would otherwise have the request re-sent for ever, without the application seeing a failure.
+            // Two are answered and the third fails.
+            unsigned int mStaleCount;
+            static const unsigned int MaxConsecutiveStaleChallenges = 2;
             Auth mAuth;
 
             // .dcm. only one credential per realm per challenge supported

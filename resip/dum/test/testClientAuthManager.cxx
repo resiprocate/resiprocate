@@ -7,6 +7,7 @@
 //    back to MD5 when it can't (a build without SHA-256, or an A1 hash credential with only an MD5 hash) -
 //    the answer is checked with Helper::authenticateRequest, as a server would
 //  - WWW-Authenticate and Proxy-Authenticate in the same (aggregated) response are both answered
+//  - consecutive stale=true challenges are answered at most twice in a row, and stale is case-insensitive
 //  - a challenge whose algorithm only a ClientAuthExtension supports reaches the extension's A1 handler,
 //    without the credential being checked against the built-in algorithms
 //
@@ -371,6 +372,74 @@ testWwwAndProxyInOneResponse()
    CHECK(answers(findAuth(msg, true, "p.invalid"), "np", "MD5"));
 }
 
+// A server that answers every attempt with stale=true and a new nonce (a wrong password, for instance) is answered
+// twice in a row; the third such challenge is refused, so the request fails and the application sees the 401 (as
+// pjsip does with its default PJSIP_MAX_STALE_COUNT of 3).  The count starts again after a success, so a stale nonce
+// on each refresh is always answered.
+static void
+testConsecutiveStaleChallengesLimited()
+{
+   cerr << "testConsecutiveStaleChallengesLimited" << endl;
+   const Data callId("stale-limit");
+   UserProfile profile;
+   profile.setDigestCredential("r.invalid", "alice", "secret");
+   ClientAuthManager manager;
+   unique_ptr<SipMessage> request = makeRegister(callId);
+
+   CHECK(manager.handle(profile, *request, *makeResponse(callId, 401, www("r.invalid", "n0"))));
+   CHECK(manager.handle(profile, *request, *makeResponse(callId, 401, www("r.invalid", "n1", "MD5", true))));
+   CHECK(manager.handle(profile, *request, *makeResponse(callId, 401, www("r.invalid", "n2", "MD5", true))));
+   SipMessage msg = retried(manager, *request);
+   CHECK(answers(findAuth(msg, false, "r.invalid"), "n2", "MD5"));
+   CHECK(!manager.handle(profile, *request, *makeResponse(callId, 401, www("r.invalid", "n3", "MD5", true))));
+   // and it stays refused
+   CHECK(!manager.handle(profile, *request, *makeResponse(callId, 401, www("r.invalid", "n4", "MD5", true))));
+   CHECK(authCount(retried(manager, *request), false) == 0);
+
+   // After a success the count starts again:  each refresh can be challenged with a stale nonce, and up to two
+   // stale challenges in a row are still answered
+   const Data callId2("stale-limit-reset");
+   unique_ptr<SipMessage> request2 = makeRegister(callId2);
+   CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "m0"))));
+   CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "m1", "MD5", true))));
+   CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "m2", "MD5", true))));
+   CHECK(!manager.handle(profile, *request2, *makeResponse(callId2, 200)));  // Cached, count back to 0
+   for (int refresh = 0; refresh < 5; ++refresh)
+   {
+      const Data nonce("refresh" + Data(refresh));
+      CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", nonce.c_str(), "MD5", true))));
+      CHECK(answers(findAuth(retried(manager, *request2), false, "r.invalid"), nonce.c_str(), "MD5"));
+      CHECK(!manager.handle(profile, *request2, *makeResponse(callId2, 200)));
+   }
+   // From Cached:  the refresh is sent with the cached nonce, so the first stale challenge is the expected one and
+   // restarts the realm; then two more in a row are answered
+   CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "c0", "MD5", true))));
+   CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "c1", "MD5", true))));
+   CHECK(manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "c2", "MD5", true))));
+   CHECK(!manager.handle(profile, *request2, *makeResponse(callId2, 401, www("r.invalid", "c3", "MD5", true))));
+}
+
+// stale is case-insensitive (RFC 7616 section 3.3):  stale=TRUE with a new nonce is a stale nonce, not a rejection
+static void
+testStaleIsCaseInsensitive()
+{
+   cerr << "testStaleIsCaseInsensitive" << endl;
+   const Data callId("stale-case");
+   UserProfile profile;
+   profile.setDigestCredential("r.invalid", "alice", "secret");
+   ClientAuthManager manager;
+   unique_ptr<SipMessage> request = makeRegister(callId);
+
+   CHECK(manager.handle(profile, *request, *makeResponse(callId, 401, www("r.invalid", "n0"))));
+   // A new nonce without stale gets one more try (TryOnce), after which any challenge fails - so answering both
+   // of these shows that stale=TRUE was taken as stale
+   CHECK(manager.handle(profile, *request, *makeResponse(callId, 401,
+         "WWW-Authenticate: Digest realm=\"r.invalid\",nonce=\"n1\",qop=\"auth\",algorithm=MD5,stale=TRUE\r\n")));
+   CHECK(manager.handle(profile, *request, *makeResponse(callId, 401,
+         "WWW-Authenticate: Digest realm=\"r.invalid\",nonce=\"n2\",qop=\"auth\",algorithm=MD5,stale=True\r\n")));
+   CHECK(answers(findAuth(retried(manager, *request), false, "r.invalid"), "n2", "MD5"));
+}
+
 class TestClientAuthExtension : public ClientAuthExtension
 {
    public:
@@ -445,6 +514,8 @@ main(int argc, char* argv[])
    testSha256AndMd5ChallengeSha256Supported();
    testSha256AndMd5ChallengeFallbackToMd5();
    testWwwAndProxyInOneResponse();
+   testConsecutiveStaleChallengesLimited();
+   testStaleIsCaseInsensitive();
    testExtensionAlgorithmWithA1Credential();
 
    if (failures)

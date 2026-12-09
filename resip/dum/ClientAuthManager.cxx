@@ -318,7 +318,8 @@ ClientAuthManager::AuthState::addAuthentication(SipMessage& request)
 ClientAuthManager::RealmState::RealmState() :
    mIsProxyCredential(false),
    mState(Initial),
-   mNonceCount(0)
+   mNonceCount(0),
+   mStaleCount(0)
 {
 }
 
@@ -352,6 +353,7 @@ ClientAuthManager::RealmState::authSucceeded()
       case Current:
       case Cached:
       case TryOnce:
+         mStaleCount = 0;
          transition(Cached);
          break;
       case Initial:
@@ -370,12 +372,21 @@ ClientAuthManager::RealmState::handleAuth(const Auth& auth, bool isProxyCredenti
    {
       case Initial:
          mAuth = auth;
+         mStaleCount = 0;
          transition(Current);
          break;
       case Current:
-         if (auth.exists(p_stale) && auth.param(p_stale) == "true")
+         // The stale value is case-insensitive (RFC 7616 section 3.3)
+         if (auth.exists(p_stale) && isEqualNoCase(auth.param(p_stale), "true"))
          {
-            DebugLog(<< "Stale nonce:" << auth);
+            if (++mStaleCount > MaxConsecutiveStaleChallenges)
+            {
+               InfoLog(<< "Challenge response refused after " << MaxConsecutiveStaleChallenges
+                       << " consecutive stale nonces, giving up: " << auth);
+               transition(Failed);
+               return false;
+            }
+            DebugLog(<< "Stale nonce (" << mStaleCount << " of " << MaxConsecutiveStaleChallenges << "): " << auth);
             mAuth = auth;
             clear();
          }
@@ -401,6 +412,7 @@ ClientAuthManager::RealmState::handleAuth(const Auth& auth, bool isProxyCredenti
          //required w/ nonce check in current
          mAuth = auth;
          clear();
+         mStaleCount = 0;
          transition(Current);
          break;
       case Failed:
