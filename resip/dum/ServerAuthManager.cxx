@@ -292,8 +292,19 @@ ServerAuthManager::requiresChallenge(const SipMessage& msg)
 {
    if(!mChallengeThirdParties)
    {
+      // RFC 3261 section 10.2: a REGISTER writes the bindings of the address
+      // of record in the To header, not of the party in the From header, so a
+      // foreign From is no reason to leave one unchallenged.  Keyed off the
+      // From header alone, the exemption lets anyone write the bindings of a
+      // local address of record without authenticating at all.  A To header
+      // that does not parse tells us nothing about whose bindings are at
+      // stake, so treat it as challenge required rather than fall back to the
+      // From header.
+      const bool writesLocalAor = msg.method() == REGISTER &&
+                                  (!msg.header(h_To).isWellFormed() ||
+                                   mDum.isMyDomain(msg.header(h_To).uri().host()));
       const Uri& fromUri = msg.header(h_From).uri();
-      if(!mDum.isMyDomain(fromUri.host()))
+      if(!writesLocalAor && !mDum.isMyDomain(fromUri.host()))
          return False;
    }
    return True;  
