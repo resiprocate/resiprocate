@@ -19,9 +19,14 @@
 #include <unistd.h>
 #endif
 
+#include "rutil/ConfigParse.hxx"
 #include "rutil/Data.hxx"
 #include "rutil/DataException.hxx"
 #include "rutil/FileSystem.hxx"
+#include "rutil/Log.hxx"
+#include "rutil/Logger.hxx"
+
+#define RESIPROCATE_SUBSYSTEM Subsystem::SIP
 
 using namespace resip;
 using namespace std;
@@ -48,6 +53,15 @@ static const Data emptyFile(accentedDir + "empty.pem");
 static const Data newFile(accentedDir + "new.pem");
 static const Data subDir(accentedDir + "sub");
 static const Data newDir(accentedDir + "new_dir");
+static const Data configFile(accentedDir + "test.config");
+static const Data logFile(accentedDir + "test.log");
+static const Data logFileOld(accentedDir + "test.log.old");
+
+class TestConfigParse : public ConfigParse
+{
+   public:
+      virtual void printHelpText(int, char**) {}
+};
 
 // Binary content: CR LF and a NUL must come back unchanged
 static const Data content("-----BEGIN\r\nab\0cd\r\n-----END\r\n", 29);
@@ -156,6 +170,9 @@ removeTestFiles()
    removeFile(chineseInDir);
    removeFile(emptyFile);
    removeFile(newFile);
+   removeFile(configFile);
+   removeFile(logFile);
+   removeFile(logFileOld);
    removeDir(subDir);
    removeDir(newDir);
    removeDir(accentedDir);
@@ -316,6 +333,64 @@ main()
    // T8
    check("Directory::create creates a folder with an accented parent", FileSystem::Directory(newDir).create() == 0);
    check("the new folder is found by its UTF-8 name", isDirectory(newDir));
+
+   // T9: a configuration file in a UTF-8 folder is parsed
+   {
+      const Data text("Param9=utf8 value\r\nFlag9=\r\nPort9 = 5061\r\n");
+      check("fixture: configuration file", writeFile(configFile, text));
+      TestConfigParse cp;
+      char program[] = "testFileSystem";
+      char* argv[] = { program, 0 };
+      bool threw = false;
+      try
+      {
+         cp.parseConfig(1, argv, configFile);
+      }
+      catch (const BaseException&)
+      {
+         threw = true;
+      }
+      check("ConfigParse opens a configuration file in a UTF-8 folder", !threw);
+      check("a value is read back from it", cp.getConfigData("Param9", "") == "utf8 value");
+      check("a number is read back from it", cp.getConfigInt("Port9", 0) == 5061);
+      // A CRLF line with an empty value: the key is present and has no CR
+      Data flag("not set");
+      check("a CRLF line with an empty value is a key without CR",
+            cp.getConfigValue("Flag9", flag) && flag.empty());
+
+      TestConfigParse missing;
+      threw = false;
+      try
+      {
+         missing.parseConfig(1, argv, accentedDir + "missing.config");
+      }
+      catch (const ConfigParse::Exception&)
+      {
+         threw = true;
+      }
+      check("ConfigParse throws its exception for a missing configuration file", threw);
+   }
+
+   // T10: the log file is created in a UTF-8 folder and holds the line
+   {
+      Log::initialize(Log::File, Log::Info, "testFileSystem", logFile.c_str());
+      InfoLog(<< "line for the UTF-8 log file");
+      Log::initialize(Log::Cout, Log::Warning, "testFileSystem");
+      check("the log file is created in a UTF-8 folder", fileExists(logFile));
+      FILE* f = openFile(logFile, "rb");
+      Data logged;
+      if (f)
+      {
+         char chunk[512];
+         size_t n;
+         while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0)
+         {
+            logged.append(chunk, (Data::size_type)n);
+         }
+         fclose(f);
+      }
+      check("the log file contains the line", logged.find("line for the UTF-8 log file") != Data::npos);
+   }
 
    removeTestFiles();
    cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");

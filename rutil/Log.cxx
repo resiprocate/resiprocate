@@ -6,8 +6,10 @@
 #include <iomanip>
 #include <iostream>
 #include <fstream>
+#include <errno.h>
 #include <stdio.h>
 #include "rutil/Data.hxx"
+#include "rutil/FileSystem.hxx"
 
 #ifndef WIN32
 #include <sys/time.h>
@@ -1197,6 +1199,77 @@ Log::Guard::~Guard()
    }
 }
 
+#ifdef WIN32
+// On Windows a log file name is UTF-8 (see FileSystem::fopen): when it decodes
+// as UTF-8 the wide APIs are used, otherwise, or if the wide call finds no such
+// file, the bytes are used as ANSI code page bytes, as before.
+static std::ofstream*
+openLogFile(const Data& name)
+{
+#if defined(_MSC_VER) || defined(_GLIBCXX_HAVE__WFOPEN)
+   std::wstring wideName;
+   if (FileSystem::utf8ToWide(name, wideName))
+   {
+      std::ofstream* stream = new std::ofstream(wideName.c_str(), std::ios_base::out | std::ios_base::app);
+      if (stream->is_open())
+      {
+         return stream;
+      }
+      // Maybe the bytes are a name in the ANSI code page that is valid UTF-8
+      delete stream;
+   }
+#endif
+   return new std::ofstream(name.c_str(), std::ios_base::out | std::ios_base::app);
+}
+
+static void
+renameLogFile(const Data& from, const Data& to)
+{
+   std::wstring wideFrom;
+   std::wstring wideTo;
+   if (FileSystem::utf8ToWide(from, wideFrom) && FileSystem::utf8ToWide(to, wideTo))
+   {
+      if (_wrename(wideFrom.c_str(), wideTo.c_str()) == 0 || errno != ENOENT)
+      {
+         return;
+      }
+   }
+   rename(from.c_str(), to.c_str());
+}
+
+static void
+removeLogFile(const Data& name)
+{
+   std::wstring wideName;
+   if (FileSystem::utf8ToWide(name, wideName))
+   {
+      if (_wremove(wideName.c_str()) == 0 || errno != ENOENT)
+      {
+         return;
+      }
+   }
+   remove(name.c_str());
+}
+#else
+static std::ofstream*
+openLogFile(const Data& name)
+{
+   return new std::ofstream(name.c_str(), std::ios_base::out | std::ios_base::app);
+}
+
+static void
+renameLogFile(const Data& from, const Data& to)
+{
+   rename(from.c_str(), to.c_str());
+}
+
+static void
+removeLogFile(const Data& name)
+{
+   remove(name.c_str());
+}
+#endif
+
 std::ostream&
 Log::ThreadData::Instance(unsigned int bytesToWrite)
 {
@@ -1233,7 +1306,7 @@ Log::ThreadData::Instance(unsigned int bytesToWrite)
                   delete mLogger;
 
                   // Keep all log files, rename the log file with timestamp
-                  rename(logFileName.c_str(), oldLogFileName.c_str());
+                  renameLogFile(logFileName, oldLogFileName);
                }
                else
                {
@@ -1241,11 +1314,11 @@ Log::ThreadData::Instance(unsigned int bytesToWrite)
                   delete mLogger;
                   // Keep one backup file: Delete .old file, Rename log file to .old
                   // Could be expanded in the future to keep X backup log files
-                  remove(oldLogFileName.c_str());
-                  rename(logFileName.c_str(), oldLogFileName.c_str());
+                  removeLogFile(oldLogFileName);
+                  renameLogFile(logFileName, oldLogFileName);
                }
             }
-            mLogger = new std::ofstream(logFileName.c_str(), std::ios_base::out | std::ios_base::app);
+            mLogger = openLogFile(logFileName);
             mLineCount = 0;
          }
          mLineCount++;
