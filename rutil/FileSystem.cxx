@@ -422,8 +422,16 @@ FileSystem::Directory::iterator::operator++()
    {
       mFullFilename = mPath + '/' + mFile;
    }
-   else if (GetLastError() == ERROR_NO_MORE_FILES)
+   else
    {
+      // ERROR_NO_MORE_FILES at the end of the folder. Any other failure ends
+      // the listing too: with the search left open the iterator would never
+      // become end(), and a loop over the folder would not stop.
+      const DWORD err = GetLastError();
+      if (err != ERROR_NO_MORE_FILES)
+      {
+         WarningLog(<< "FindNextFile failed in " << mPath << ", error " << err);
+      }
       FindClose(mWinSearch);
       mWinSearch = 0;
    }
