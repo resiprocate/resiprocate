@@ -5819,9 +5819,11 @@ class DumTestCase : public DumFixture
              david->expect(PRACK/407, from(proxy), WaitForCommand, david->digestRespond()),
              optional(david->expect(PRACK/100, from(proxy), WaitFor100, david->noAction())),
              scott->expect(Invite_Prack, *TestEndPoint::AlwaysTruePred, WaitForCommand, david->update(scott->getAor().uri().user(), offer)),
-             david->expect(PRACK/200, from(scott->getInstanceId()), WaitForCommand, david->noAction()),
-             optional(david->expect(UPDATE/100, from(proxy), WaitFor100, david->noAction())),
-             david->expect(UPDATE/407, from(proxy), WaitForCommand, david->digestRespond()),
+             // The PRACK/200 comes from scott through the proxy, while the UPDATE's 407 comes straight back from the
+             // proxy, so either can reach david first.
+             And(Sub(david->expect(PRACK/200, from(scott->getInstanceId()), WaitForCommand, david->noAction())),
+                 Sub(optional(david->expect(UPDATE/100, from(proxy), WaitFor100, david->noAction())),
+                     david->expect(UPDATE/407, from(proxy), WaitForCommand, david->digestRespond()))),
              optional(david->expect(UPDATE/100, from(proxy), WaitFor100, david->noAction())),
              scott->expect(Invite_Offer, *TestEndPoint::AlwaysTruePred, WaitForCommand, david->update(scott->getAor().uri().user(), offer)),  // 2nd offer - before answer for first has been sent
              optional(david->expect(UPDATE/100, from(proxy), WaitFor100, david->noAction())),
