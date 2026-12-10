@@ -622,16 +622,18 @@ Security::onWritePEM(const Data& name, PEMType type, const Data& buffer) const
    checkPEMName(name);
    Data filename = mPath + pemTypePrefixes(type) + pemNameToFileName(name) + PEM;
    InfoLog (<< "Writing PEM file " << filename << " for " << name);
-   ofstream str(filename.c_str(), ios::binary);
-   if (!str)
+   // FileSystem::fopen takes a UTF-8 path on Windows, like onReadPEM does
+   FILE* file = FileSystem::fopen(filename, "wb");
+   if (!file)
    {
       ErrLog (<< "Can't write to " << filename);
       throw BaseSecurity::Exception("Failed opening PEM file", __FILE__,__LINE__);
    }
    else
    {
-      str.write(buffer.data(), buffer.size());
-      if (!str)
+      const bool written = fwrite(buffer.data(), 1, buffer.size(), file) == buffer.size();
+      const bool closed = fclose(file) == 0;
+      if (!written || !closed)
       {
          ErrLog (<< "Failed writing to " << filename << " " << buffer.size() << " bytes");
          throw BaseSecurity::Exception("Failed writing PEM file", __FILE__,__LINE__);
