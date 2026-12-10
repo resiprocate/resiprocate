@@ -5,6 +5,7 @@
 #include "rutil/Data.hxx"
 
 #include <cstdio>
+#include <ios>
 #include <string>
 
 #if !defined(WIN32)
@@ -42,7 +43,11 @@ class FileSystem
          MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS) and opened with
          _wfsopen(..., _SH_DENYNO), so a name outside the ANSI code page can be opened. If the
          path is not valid UTF-8 it is used as ANSI code page bytes, as before.
-         If _wfsopen fails with ENOENT or EBADF the narrow _fsopen is tried too.
+         If _wfsopen fails with ENOENT or EBADF the narrow _fsopen is tried too,
+         because the bytes may be an ANSI name that happens to be valid UTF-8.
+         The other functions of this class that take a path follow the same
+         rule; for a Win32 call the errors are ERROR_FILE_NOT_FOUND and
+         ERROR_PATH_NOT_FOUND.
          _wfsopen and _fsopen with _SH_DENYNO are used instead of _wfopen and
          fopen, which the /sdl build rejects as deprecated; they share the file
          like fopen does.
@@ -55,16 +60,36 @@ class FileSystem
       */
       static FILE* fopen(const Data& path, const char* mode);
 
-#ifdef WIN32
       /**
-         @brief Decodes a UTF-8 path to UTF-16.
-         @param path the UTF-8 bytes
-         @param wide receives the UTF-16 string on success
-         @return false if the bytes are not valid UTF-8 (wide is then empty);
-                 the caller then uses the narrow API with the bytes as they are
+         @brief Opens a file stream like std::ofstream::open, with a path that
+         is UTF-8 on Windows, by the rule of fopen().
+
+         On Windows the wide open needs MSVC, or libstdc++ with
+         _GLIBCXX_HAVE__WFOPEN (MinGW-w64); without it the path is used as
+         ANSI code page bytes. After a failed wide open the narrow open is
+         tried only if errno is ENOENT or EBADF, which the MSVC and libstdc++
+         file buffers set because they open the file with the C runtime.
+
+         @param stream the stream to open; check stream.is_open() afterwards
+         @param path the file name; UTF-8 on Windows
+         @param mode the mode, as for std::ofstream::open
       */
-      static bool utf8ToWide(const Data& path, std::wstring& wide);
-#endif
+      static void open(std::ofstream& stream, const Data& path,
+                       std::ios_base::openmode mode = std::ios_base::out);
+
+      /**
+         @brief Renames a file like ::rename, with paths that are UTF-8 on
+         Windows, by the rule of fopen().
+         @return 0, or -1 with errno set
+      */
+      static int rename(const Data& from, const Data& to);
+
+      /**
+         @brief Removes a file like ::remove, with a path that is UTF-8 on
+         Windows, by the rule of fopen().
+         @return 0, or -1 with errno set
+      */
+      static int remove(const Data& path);
 
       class Exception final : public BaseException
       {

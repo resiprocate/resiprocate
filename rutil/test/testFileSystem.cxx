@@ -5,6 +5,7 @@
 // test: the wide Windows API with a local conversion, or the POSIX calls.
 
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -56,6 +57,14 @@ static const Data newDir(accentedDir + "new_dir");
 static const Data configFile(accentedDir + "test.config");
 static const Data logFile(accentedDir + "test.log");
 static const Data logFileOld(accentedDir + "test.log.old");
+static const Data streamFile(accentedDir + "stream.pem");
+static const Data renamedFile(accentedDir + chinese + ".renamed");
+
+// The folder U+00C3 U+00A9, written here as UTF-8. In code page 1252 its name
+// is the two bytes C3 A9, which are also the UTF-8 of U+00E9: a path with
+// those bytes reaches it only through the ANSI fallback.
+static const Data ansiFixtureDir(base + "\xc3\x83\xc2\xa9");
+static const Data ansiPathDir(base + "\xc3\xa9");
 
 class TestConfigParse : public ConfigParse
 {
@@ -173,6 +182,13 @@ removeTestFiles()
    removeFile(configFile);
    removeFile(logFile);
    removeFile(logFileOld);
+   removeFile(streamFile);
+   removeFile(renamedFile);
+   removeFile(ansiFixtureDir + "/a.pem");
+   removeFile(ansiFixtureDir + "/b.pem");
+   removeFile(ansiFixtureDir + "/c.pem");
+   removeDir(ansiFixtureDir + "/sub");
+   removeDir(ansiFixtureDir);
    removeDir(subDir);
    removeDir(newDir);
    removeDir(accentedDir);
@@ -391,6 +407,73 @@ main()
       }
       check("the log file contains the line", logged.find("line for the UTF-8 log file") != Data::npos);
    }
+
+   // T11: FileSystem::open, rename and remove with UTF-8 names
+   {
+      std::ofstream out;
+      FileSystem::open(out, streamFile, std::ios_base::out | std::ios_base::binary);
+      check("FileSystem::open opens a stream in the accented folder", out.is_open());
+      out.write(content.data(), (std::streamsize)content.size());
+      out.close();
+      check("the stream wrote the content", readsBack(streamFile, content));
+
+      FileSystem::open(out, streamFile, std::ios_base::out | std::ios_base::app | std::ios_base::binary);
+      out.write(content.data(), (std::streamsize)content.size());
+      out.close();
+      check("FileSystem::open in append mode appends", readsBack(streamFile, content + content));
+
+      std::ofstream missing;
+      FileSystem::open(missing, accentedDir + "none/x.pem");
+      check("FileSystem::open in a missing folder fails", !missing.is_open());
+
+      check("FileSystem::rename gives the file a Chinese name", FileSystem::rename(streamFile, renamedFile) == 0);
+      check("the file is found by its new name only", fileExists(renamedFile) && !fileExists(streamFile));
+      check("FileSystem::rename of a missing file fails", FileSystem::rename(streamFile, renamedFile) != 0);
+      check("FileSystem::remove removes the file", FileSystem::remove(renamedFile) == 0);
+      check("the removed file is gone", !fileExists(renamedFile));
+      check("FileSystem::remove of a missing file fails", FileSystem::remove(renamedFile) != 0);
+   }
+
+#ifdef WIN32
+   // T12: every function reaches a file by its ANSI name when the bytes are
+   // also valid UTF-8: the wide call finds nothing and the narrow one is tried
+   if (GetACP() != 1252)
+   {
+      cerr << "skip the ANSI fallback checks: the ANSI code page is not 1252" << endl;
+   }
+   else
+   {
+      makeDir(ansiFixtureDir);
+      check("fixture: file in the folder with the ANSI name", writeFile(ansiFixtureDir + "/a.pem", content));
+
+      check("fallback: fromFile", readsBack(ansiPathDir + "/a.pem", content));
+
+      FileSystem::Directory dir(ansiPathDir + "/");
+      bool foundA = false;
+      for (FileSystem::Directory::iterator it = dir.begin(); it != dir.end(); ++it)
+      {
+         if (*it == "a.pem")
+         {
+            foundA = true;
+         }
+      }
+      check("fallback: Directory lists the folder", foundA);
+
+      check("fallback: Directory::create", FileSystem::Directory(ansiPathDir + "/sub").create() == 0);
+      check("the folder is created in the folder with the ANSI name", isDirectory(ansiFixtureDir + "/sub"));
+
+      std::ofstream out;
+      FileSystem::open(out, ansiPathDir + "/b.pem", std::ios_base::out | std::ios_base::binary);
+      check("fallback: FileSystem::open", out.is_open());
+      out.close();
+      check("the stream's file is in the folder with the ANSI name", fileExists(ansiFixtureDir + "/b.pem"));
+
+      check("fallback: FileSystem::rename", FileSystem::rename(ansiPathDir + "/b.pem", ansiPathDir + "/c.pem") == 0);
+      check("the file is renamed in the folder with the ANSI name", fileExists(ansiFixtureDir + "/c.pem"));
+      check("fallback: FileSystem::remove", FileSystem::remove(ansiPathDir + "/c.pem") == 0);
+      check("the file is removed from the folder with the ANSI name", !fileExists(ansiFixtureDir + "/c.pem"));
+   }
+#endif
 
    removeTestFiles();
    cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");

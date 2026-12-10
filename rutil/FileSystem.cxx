@@ -2,6 +2,7 @@
 #include "rutil/Logger.hxx"
 
 #include <errno.h>
+#include <fstream>
 #include <stdio.h>
 #ifdef WIN32
 #include <share.h>
@@ -18,8 +19,11 @@ static FileSystem::Directory::iterator staticEnd;
 
 
 #ifdef WIN32
-bool
-FileSystem::utf8ToWide(const Data& path, std::wstring& wide)
+// Decodes a UTF-8 path to UTF-16. Returns false if the bytes are not valid
+// UTF-8 (wide is then empty): the caller then uses the narrow API with the
+// bytes as they are.
+static bool
+utf8ToWide(const Data& path, std::wstring& wide)
 {
    wide.clear();
    if (path.empty())
@@ -43,6 +47,25 @@ FileSystem::utf8ToWide(const Data& path, std::wstring& wide)
 }
 
 
+// After a wide call on a UTF-8 path failed with the errno value err: true if
+// the narrow call is to be tried, because the wide name was not found and the
+// bytes may be a name in the ANSI code page that happens to be valid UTF-8.
+// These are the two values of OpenSSL's openssl_fopen.
+static bool
+retryNarrow(int err)
+{
+   return err == ENOENT || err == EBADF;
+}
+
+
+// The same rule for the Win32 error code of a wide call
+static bool
+retryNarrowWin32(DWORD err)
+{
+   return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+}
+
+
 FILE*
 FileSystem::fopen(const Data& path, const char* mode)
 {
@@ -55,20 +78,92 @@ FileSystem::fopen(const Data& path, const char* mode)
          wideMode += (wchar_t)(unsigned char)*m;
       }
       FILE* f = _wfsopen(widePath.c_str(), wideMode.c_str(), _SH_DENYNO);
-      if (f || (errno != ENOENT && errno != EBADF))
+      if (f || !retryNarrow(errno))
       {
          return f;
       }
-      // Like openssl_fopen: the bytes may be a name in the ANSI code page that
-      // happens to be valid UTF-8
    }
    return _fsopen(path.c_str(), mode, _SH_DENYNO);
+}
+
+
+void
+FileSystem::open(std::ofstream& stream, const Data& path, std::ios_base::openmode mode)
+{
+#if defined(_MSC_VER) || defined(_GLIBCXX_HAVE__WFOPEN)
+   std::wstring widePath;
+   if (utf8ToWide(path, widePath))
+   {
+      errno = 0;
+      stream.open(widePath.c_str(), mode);
+      if (stream.is_open() || !retryNarrow(errno))
+      {
+         return;
+      }
+      stream.clear();
+   }
+#endif
+   stream.open(path.c_str(), mode);
+}
+
+
+int
+FileSystem::rename(const Data& from, const Data& to)
+{
+   std::wstring wideFrom;
+   std::wstring wideTo;
+   if (utf8ToWide(from, wideFrom) && utf8ToWide(to, wideTo))
+   {
+      const int result = _wrename(wideFrom.c_str(), wideTo.c_str());
+      if (result == 0 || !retryNarrow(errno))
+      {
+         return result;
+      }
+   }
+   return ::rename(from.c_str(), to.c_str());
+}
+
+
+int
+FileSystem::remove(const Data& path)
+{
+   std::wstring widePath;
+   if (utf8ToWide(path, widePath))
+   {
+      const int result = _wremove(widePath.c_str());
+      if (result == 0 || !retryNarrow(errno))
+      {
+         return result;
+      }
+   }
+   return ::remove(path.c_str());
 }
 #else
 FILE*
 FileSystem::fopen(const Data& path, const char* mode)
 {
    return ::fopen(path.c_str(), mode);
+}
+
+
+void
+FileSystem::open(std::ofstream& stream, const Data& path, std::ios_base::openmode mode)
+{
+   stream.open(path.c_str(), mode);
+}
+
+
+int
+FileSystem::rename(const Data& from, const Data& to)
+{
+   return ::rename(from.c_str(), to.c_str());
+}
+
+
+int
+FileSystem::remove(const Data& path)
+{
+   return ::remove(path.c_str());
 }
 #endif
 
@@ -247,7 +342,7 @@ FileSystem::Directory::iterator::iterator(const Directory& dir) :
    // are UTF-8 too. Otherwise it is in the ANSI code page, as it always was,
    // and so are the names.
    std::wstring wideSearchPath;
-   if (FileSystem::utf8ToWide(searchPath, wideSearchPath))
+   if (utf8ToWide(searchPath, wideSearchPath))
    {
       WIN32_FIND_DATAW wideData;
       HANDLE search = FindFirstFileW(wideSearchPath.c_str(), &wideData);
@@ -260,12 +355,10 @@ FileSystem::Directory::iterator::iterator(const Directory& dir) :
          mIsDirectory = (wideData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) > 0;
          return;
       }
-      const DWORD err = GetLastError();
-      if (err != ERROR_PATH_NOT_FOUND && err != ERROR_FILE_NOT_FOUND)
+      if (!retryNarrowWin32(GetLastError()))
       {
          return;
       }
-      // Maybe the bytes are a name in the ANSI code page that is valid UTF-8
    }
 
    WIN32_FIND_DATAA fileData;
@@ -388,11 +481,10 @@ FileSystem::Directory::create() const
       {
          return 0;
       }
-      if (errno != ENOENT)
+      if (!retryNarrow(errno))
       {
          return (int)GetLastError();
       }
-      // Maybe the bytes are a name in the ANSI code page that is valid UTF-8
    }
    if(_mkdir(mPath.c_str()) == -1)
    {
