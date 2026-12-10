@@ -1,22 +1,241 @@
-#include "rutil/FileSystem.hxx"
+// Paths are UTF-8 on Windows (see FileSystem::fopen).  The fixtures are named
+// with the UTF-8 bytes of an accented Latin name and of a Chinese name; the
+// second one is not in the ANSI code page of a Western Windows.  The test
+// creates and checks its fixtures with its own code, not with the code under
+// test: the wide Windows API with a local conversion, or the POSIX calls.
+
+#include <cstdio>
 #include <iostream>
+#include <string>
+
+#ifdef WIN32
+#include <direct.h>
+#include <io.h>
+#include <share.h>
+// <windows.h> comes with the rutil headers below, after <winsock2.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
+#include "rutil/Data.hxx"
+#include "rutil/DataException.hxx"
+#include "rutil/FileSystem.hxx"
 
 using namespace resip;
 using namespace std;
 
+static int failures = 0;
+
+static void
+check(const char* what, bool cond)
+{
+   cerr << (cond ? "ok   " : "FAIL ") << what << endl;
+   if (!cond) ++failures;
+}
+
+// "accented" and "chinese" as UTF-8 bytes
+static const char* accented = "\xc3\xa0" "cc\xc3\xa8" "ntat\xc3\xa9";
+static const char* chinese = "\xe4\xb8\xad\xe6\x96\x87";
+
+static const Data base("testFileSystem.tmp/");
+static const Data accentedDir(base + accented + "/");
+static const Data caFile(accentedDir + "ca.pem");
+static const Data chineseFile(base + chinese + ".pem");
+static const Data chineseInDir(accentedDir + chinese + ".pem");
+static const Data emptyFile(accentedDir + "empty.pem");
+static const Data newFile(accentedDir + "new.pem");
+static const Data subDir(accentedDir + "sub");
+static const Data newDir(accentedDir + "new_dir");
+
+// Binary content: CR LF and a NUL must come back unchanged
+static const Data content("-----BEGIN\r\nab\0cd\r\n-----END\r\n", 29);
+
+#ifdef WIN32
+static std::wstring
+wide(const Data& utf8)
+{
+   std::wstring w;
+   const int len = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), 0, 0);
+   if (len > 0)
+   {
+      w.resize((size_t)len);
+      MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), &w[0], len);
+   }
+   return w;
+}
+#endif
+
+static void
+makeDir(const Data& dir)
+{
+#ifdef WIN32
+   CreateDirectoryW(wide(dir).c_str(), 0);
+#else
+   mkdir(dir.c_str(), 0700);
+#endif
+}
+
+static void
+removeDir(const Data& dir)
+{
+#ifdef WIN32
+   RemoveDirectoryW(wide(dir).c_str());
+#else
+   rmdir(dir.c_str());
+#endif
+}
+
+static void
+removeFile(const Data& name)
+{
+#ifdef WIN32
+   DeleteFileW(wide(name).c_str());
+#else
+   remove(name.c_str());
+#endif
+}
+
+static FILE*
+openFile(const Data& name, const char* mode)
+{
+#ifdef WIN32
+   std::wstring m;
+   for (const char* c = mode; *c; ++c)
+   {
+      m += (wchar_t)*c;
+   }
+   return _wfsopen(wide(name).c_str(), m.c_str(), _SH_DENYNO);
+#else
+   return fopen(name.c_str(), mode);
+#endif
+}
+
+static bool
+writeFile(const Data& name, const Data& data)
+{
+   FILE* f = openFile(name, "wb");
+   if (!f)
+   {
+      return false;
+   }
+   const bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+   return fclose(f) == 0 && ok;
+}
+
+static bool
+fileExists(const Data& name)
+{
+   FILE* f = openFile(name, "rb");
+   if (f)
+   {
+      fclose(f);
+   }
+   return f != 0;
+}
+
+// Called at the start too, so that files left by an earlier run that stopped
+// part way can't change the results
+static void
+removeTestFiles()
+{
+   removeFile(caFile);
+   removeFile(chineseInDir);
+   removeFile(emptyFile);
+   removeFile(newFile);
+   removeDir(subDir);
+   removeDir(newDir);
+   removeDir(accentedDir);
+   removeFile(chineseFile);
+   removeDir(base);
+}
+
+static bool
+readsBack(const Data& name, const Data& expected)
+{
+   try
+   {
+      return Data::fromFile(name) == expected;
+   }
+   catch (const DataException&)
+   {
+      return false;
+   }
+}
+
 int
 main()
 {
+   removeTestFiles();
+   makeDir(base);
+   makeDir(accentedDir);
+   check("fixture: file in the accented folder", writeFile(caFile, content));
+   check("fixture: Chinese file name", writeFile(chineseFile, content));
+   check("fixture: empty file", writeFile(emptyFile, Data::Empty));
+
+   // T1 and T2
+   check("fromFile reads a file in a folder with an accented name", readsBack(caFile, content));
+   check("fromFile reads a file with a Chinese name", readsBack(chineseFile, content));
+
 #ifdef WIN32
-   FileSystem::Directory dir("c:\\windows\\");
-#else
-   FileSystem::Directory dir("/usr/bin/");
-#endif
-   for (FileSystem::Directory::iterator it = dir.begin(); it != dir.end(); ++it)
+   // T3: the same file by its name in the ANSI code page
    {
-      cerr << *it << endl;
+      const std::wstring w = wide(base + accented);
+      char acp[MAX_PATH];
+      BOOL usedDefault = FALSE;
+      const int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.c_str(), (int)w.size(),
+                                          acp, (int)sizeof(acp) - 1, 0, &usedDefault);
+      if (len <= 0 || usedDefault)
+      {
+         cerr << "skip fromFile with the ANSI code page path: the name is not in the code page" << endl;
+      }
+      else
+      {
+         const Data acpPath(acp, (Data::size_type)len);
+         check("fromFile still reads a path that is not UTF-8 (ANSI code page bytes)",
+               readsBack(acpPath + "/ca.pem", content));
+      }
    }
-   return 0;
+#endif
+
+   // T4
+   {
+      bool threw = false;
+      try
+      {
+         Data::fromFile(accentedDir + "missing.pem");
+      }
+      catch (const DataException&)
+      {
+         threw = true;
+      }
+      check("fromFile of a missing file throws DataException", threw);
+   }
+   check("fromFile of an empty file is empty", readsBack(emptyFile, Data::Empty));
+
+   // T5
+   {
+      FILE* f = FileSystem::fopen(newFile, "wb");
+      check("FileSystem::fopen creates a file in the accented folder", f != 0);
+      if (f)
+      {
+         fwrite(content.data(), 1, content.size(), f);
+         fclose(f);
+      }
+      check("the new file is found under its UTF-8 name", fileExists(newFile));
+      check("the new file has the content written", readsBack(newFile, content));
+      FILE* missing = FileSystem::fopen(accentedDir + "none/x.pem", "rb");
+      check("FileSystem::fopen of a missing file returns 0", missing == 0);
+      if (missing)
+      {
+         fclose(missing);
+      }
+   }
+
+   removeTestFiles();
+   cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");
+   return failures == 0 ? 0 : 1;
 }
 
 /* ====================================================================

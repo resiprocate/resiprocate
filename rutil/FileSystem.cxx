@@ -1,6 +1,11 @@
 #include "rutil/FileSystem.hxx"
 #include "rutil/Logger.hxx"
 
+#include <errno.h>
+#include <stdio.h>
+#ifdef WIN32
+#include <share.h>
+#endif
 #include <sys/stat.h>
 
 #include "rutil/ResipAssert.h"
@@ -10,6 +15,62 @@ using namespace resip;
 
 
 static FileSystem::Directory::iterator staticEnd;
+
+
+#ifdef WIN32
+bool
+FileSystem::utf8ToWide(const Data& path, std::wstring& wide)
+{
+   wide.clear();
+   if (path.empty())
+   {
+      return true;
+   }
+   const int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                       path.data(), (int)path.size(), 0, 0);
+   if (len <= 0)
+   {
+      return false;
+   }
+   wide.resize((size_t)len);
+   if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                           path.data(), (int)path.size(), &wide[0], len) != len)
+   {
+      wide.clear();
+      return false;
+   }
+   return true;
+}
+
+
+FILE*
+FileSystem::fopen(const Data& path, const char* mode)
+{
+   std::wstring widePath;
+   if (utf8ToWide(path, widePath))
+   {
+      std::wstring wideMode;
+      for (const char* m = mode; *m; ++m)
+      {
+         wideMode += (wchar_t)(unsigned char)*m;
+      }
+      FILE* f = _wfsopen(widePath.c_str(), wideMode.c_str(), _SH_DENYNO);
+      if (f || (errno != ENOENT && errno != EBADF))
+      {
+         return f;
+      }
+      // Like openssl_fopen: the bytes may be a name in the ANSI code page that
+      // happens to be valid UTF-8
+   }
+   return _fsopen(path.c_str(), mode, _SH_DENYNO);
+}
+#else
+FILE*
+FileSystem::fopen(const Data& path, const char* mode)
+{
+   return ::fopen(path.c_str(), mode);
+}
+#endif
 
 
 FileSystem::Directory::Directory(const Data& path)

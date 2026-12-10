@@ -4,6 +4,9 @@
 #include "rutil/BaseException.hxx"
 #include "rutil/Data.hxx"
 
+#include <cstdio>
+#include <string>
+
 #if !defined(WIN32)
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -31,6 +34,37 @@ namespace resip
 class FileSystem
 {
    public:
+
+      /**
+         @brief Opens a file like ::fopen, with a path that is UTF-8 on Windows.
+
+         On Windows the path is UTF-8: it is decoded with
+         MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS) and opened with
+         _wfsopen(..., _SH_DENYNO), so a name outside the ANSI code page can be opened. If the
+         path is not valid UTF-8 it is used as ANSI code page bytes, as before.
+         If _wfsopen fails with ENOENT or EBADF the narrow _fsopen is tried too.
+         _wfsopen and _fsopen with _SH_DENYNO are used instead of _wfopen and
+         fopen, which the /sdl build rejects as deprecated; they share the file
+         like fopen does.
+         This is the rule of OpenSSL's openssl_fopen (crypto/o_fopen.c).
+         On other platforms a path is a sequence of bytes and this is ::fopen.
+
+         @param path the file name; UTF-8 on Windows
+         @param mode the mode, as for ::fopen
+         @return the stream, or 0 with errno set
+      */
+      static FILE* fopen(const Data& path, const char* mode);
+
+#ifdef WIN32
+      /**
+         @brief Decodes a UTF-8 path to UTF-16.
+         @param path the UTF-8 bytes
+         @param wide receives the UTF-16 string on success
+         @return false if the bytes are not valid UTF-8 (wide is then empty);
+                 the caller then uses the narrow API with the bytes as they are
+      */
+      static bool utf8ToWide(const Data& path, std::wstring& wide);
+#endif
 
       class Exception final : public BaseException
       {
