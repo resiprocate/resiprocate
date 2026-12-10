@@ -105,6 +105,7 @@ class FileSystem
 #ifdef WIN32
                   HANDLE mWinSearch;
                   bool mIsDirectory;
+                  bool mWide;
 #else
                   DIR* mNixDir;
                   struct dirent* mDirent;

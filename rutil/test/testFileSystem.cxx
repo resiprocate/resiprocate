@@ -125,6 +125,18 @@ writeFile(const Data& name, const Data& data)
 }
 
 static bool
+isDirectory(const Data& name)
+{
+#ifdef WIN32
+   const DWORD attributes = GetFileAttributesW(wide(name).c_str());
+   return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#else
+   struct stat st;
+   return stat(name.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+#endif
+}
+
+static bool
 fileExists(const Data& name)
 {
    FILE* f = openFile(name, "rb");
@@ -232,6 +244,78 @@ main()
          fclose(missing);
       }
    }
+
+   // T6: the folder is listed with UTF-8 names
+   makeDir(subDir);
+   check("fixture: Chinese file name in the accented folder", writeFile(chineseInDir, content));
+   {
+      FileSystem::Directory dir(accentedDir);
+      bool foundCa = false;
+      bool foundChinese = false;
+      bool subIsDirectory = false;
+      bool filesReadable = true;
+      for (FileSystem::Directory::iterator it = dir.begin(); it != dir.end(); ++it)
+      {
+         const Data name(*it);
+         if (name == "." || name == "..")
+         {
+            continue;
+         }
+         if (name == "ca.pem")
+         {
+            foundCa = true;
+         }
+         if (name == Data(chinese) + ".pem")
+         {
+            foundChinese = true;
+         }
+         if (name == "sub")
+         {
+            subIsDirectory = it.is_directory();
+         }
+         else if (!it.is_directory())
+         {
+            filesReadable = filesReadable && Data::fromFile(accentedDir + name).size() <= content.size();
+         }
+      }
+      check("Directory lists ca.pem in the accented folder", foundCa);
+      check("Directory lists the Chinese file name as UTF-8 bytes", foundChinese);
+      check("Directory says that a subfolder is a directory", subIsDirectory);
+      check("fromFile reads every regular file Directory lists", filesReadable);
+   }
+
+#ifdef WIN32
+   // T7: the folder by its name in the ANSI code page is listed with names in
+   // the ANSI code page, which for an ASCII name are the same bytes
+   {
+      const std::wstring w = wide(base + accented);
+      char acp[MAX_PATH];
+      BOOL usedDefault = FALSE;
+      const int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.c_str(), (int)w.size(),
+                                          acp, (int)sizeof(acp) - 1, 0, &usedDefault);
+      if (len <= 0 || usedDefault)
+      {
+         cerr << "skip Directory with the ANSI code page path: the name is not in the code page" << endl;
+      }
+      else
+      {
+         FileSystem::Directory dir(Data(acp, (Data::size_type)len) + "/");
+         bool foundCa = false;
+         for (FileSystem::Directory::iterator it = dir.begin(); it != dir.end(); ++it)
+         {
+            if (*it == "ca.pem")
+            {
+               foundCa = true;
+            }
+         }
+         check("Directory still lists a path that is not UTF-8 (ANSI code page bytes)", foundCa);
+      }
+   }
+#endif
+
+   // T8
+   check("Directory::create creates a folder with an accented parent", FileSystem::Directory(newDir).create() == 0);
+   check("the new folder is found by its UTF-8 name", isDirectory(newDir));
 
    removeTestFiles();
    cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");

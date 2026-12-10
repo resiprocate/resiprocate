@@ -205,15 +205,34 @@ FileSystem::Directory::create() const
 
 #else
 
+static Data
+wideToUtf8(const wchar_t* wide)
+{
+   const int len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, 0, 0, 0, 0);
+   if (len <= 1)
+   {
+      return Data::Empty;
+   }
+   std::string utf8((size_t)len, '\0');
+   WideCharToMultiByte(CP_UTF8, 0, wide, -1, &utf8[0], len, 0, 0);
+   return Data(utf8.data(), (Data::size_type)(len - 1));
+}
+
+
 FileSystem::Directory::iterator::iterator() :
    mWinSearch(0),
-   mIsDirectory(false)
+   mIsDirectory(false),
+   mWide(false)
 {
 }
 
 
-FileSystem::Directory::iterator::iterator(const Directory& dir)
+FileSystem::Directory::iterator::iterator(const Directory& dir) :
+   mWinSearch(0),
+   mIsDirectory(false),
+   mWide(false)
 {
+   mPath = dir.getPath();
    Data searchPath;
    if (dir.getPath().empty() || dir.getPath().postfix("/") || dir.getPath().postfix("\\"))
    {
@@ -223,6 +242,32 @@ FileSystem::Directory::iterator::iterator(const Directory& dir)
    {
       searchPath = dir.getPath() + Data("/*");
    }
+
+   // The path is UTF-8 if it can be decoded as such, and the names returned
+   // are UTF-8 too. Otherwise it is in the ANSI code page, as it always was,
+   // and so are the names.
+   std::wstring wideSearchPath;
+   if (FileSystem::utf8ToWide(searchPath, wideSearchPath))
+   {
+      WIN32_FIND_DATAW wideData;
+      HANDLE search = FindFirstFileW(wideSearchPath.c_str(), &wideData);
+      if (search != INVALID_HANDLE_VALUE)
+      {
+         mWinSearch = search;
+         mWide = true;
+         mFile = wideToUtf8(wideData.cFileName);
+         mFullFilename = mPath + '/' + mFile;
+         mIsDirectory = (wideData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) > 0;
+         return;
+      }
+      const DWORD err = GetLastError();
+      if (err != ERROR_PATH_NOT_FOUND && err != ERROR_FILE_NOT_FOUND)
+      {
+         return;
+      }
+      // Maybe the bytes are a name in the ANSI code page that is valid UTF-8
+   }
+
    WIN32_FIND_DATAA fileData;
    mWinSearch = FindFirstFileA( searchPath.c_str(), &fileData);
    
@@ -251,22 +296,44 @@ FileSystem::Directory::iterator::~iterator()
 FileSystem::Directory::iterator&
 FileSystem::Directory::iterator::operator++()
 {
-   WIN32_FIND_DATAA fileData;
-
-   if (!FindNextFileA(mWinSearch, &fileData))
+   if (!mWinSearch)
    {
-      if (GetLastError() == ERROR_NO_MORE_FILES)
+      return *this;
+   }
+
+   // The same API as the first call, so the names keep the encoding of the
+   // path the caller gave
+   bool found;
+   if (mWide)
+   {
+      WIN32_FIND_DATAW wideData;
+      found = FindNextFileW(mWinSearch, &wideData) != 0;
+      if (found)
       {
-         FindClose(mWinSearch);
-         mWinSearch = 0;
+         mFile = wideToUtf8(wideData.cFileName);
+         mIsDirectory = (wideData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) > 0;
       }
    }
    else
    {
-      mFile = fileData.cFileName;
+      WIN32_FIND_DATAA fileData;
+      found = FindNextFileA(mWinSearch, &fileData) != 0;
+      if (found)
+      {
+         mFile = fileData.cFileName;
+         mIsDirectory = (fileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) > 0;
+      }
+   }
+
+   if (found)
+   {
       mFullFilename = mPath + '/' + mFile;
-      mIsDirectory = (fileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) > 0;
-   }  
+   }
+   else if (GetLastError() == ERROR_NO_MORE_FILES)
+   {
+      FindClose(mWinSearch);
+      mWinSearch = 0;
+   }
    return *this;
 }
 
@@ -314,6 +381,19 @@ FileSystem::Directory::iterator::is_directory() const
 int 
 FileSystem::Directory::create() const
 {
+   std::wstring widePath;
+   if (utf8ToWide(mPath, widePath))
+   {
+      if (_wmkdir(widePath.c_str()) == 0)
+      {
+         return 0;
+      }
+      if (errno != ENOENT)
+      {
+         return (int)GetLastError();
+      }
+      // Maybe the bytes are a name in the ANSI code page that is valid UTF-8
+   }
    if(_mkdir(mPath.c_str()) == -1)
    {
       return (int)GetLastError();
