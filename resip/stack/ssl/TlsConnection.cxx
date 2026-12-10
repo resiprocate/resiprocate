@@ -158,6 +158,20 @@ TlsConnection::~TlsConnection()
                StackLog(<< "Got TLS shutdown error condition of " << err);
                break;
 
+            case SSL_ERROR_SYSCALL:
+            {
+               // The close_notify could not be sent: the socket has failed, almost
+               // always because the peer has gone (its process ended, or it reset
+               // the connection).  The connection is being torn down anyway, so
+               // there is nothing to act on.
+               const int e = getErrno();
+               InfoLog(<< "TLS close_notify not sent, the connection has already failed"
+                       << (e ? ": socket error=" : "") << (e ? Data(e) + " " + Transport::errorToString(e) : Data::Empty)
+                       << ", peer=" << peerAddress(who()));
+               ERR_clear_error();
+               break;
+            }
+
             default:
                handleOpenSSLErrorQueue(ret, err, "SSL_shutdown");
          }
