@@ -22,6 +22,7 @@ KeyValueStore::KeyValueStore(const KeyValueStoreKeyAllocator& keyAllocator) :
    {
       Value defaultValue;
       defaultValue.dataValue = 0;
+      defaultValue.dataListValue = 0;
       defaultValue.uint64Value = 0;  // largest member of union - will zero out all data
       mKeyValueStore.resize(mKeyAllocator.mNextKey, defaultValue);
    }
@@ -33,6 +34,7 @@ KeyValueStore::~KeyValueStore()
    for(; it != mKeyValueStore.end(); it++)
    {
       delete it->dataValue;
+      delete it->dataListValue;
    }
 }
 
@@ -41,6 +43,7 @@ KeyValueStore::allocateNewKey()
 {
    Value defaultValue;
    defaultValue.dataValue = 0;
+   defaultValue.dataListValue = 0;
    defaultValue.uint64Value = 0;  // largest member of union - will zero out all data
    Key key = mKeyAllocator.allocateNewKey();
    mKeyValueStore.resize(key+1, defaultValue);
@@ -87,11 +90,46 @@ operator<<(EncodeStream& strm, const KeyValueStore& store)
    return strm;
 }
 
+void
+KeyValueStore::setDataListValue(Key key, const std::vector<Data>& value)
+{
+   if(mKeyValueStore[key].dataListValue)
+   {
+      *mKeyValueStore[key].dataListValue = value;
+   }
+   else
+   {
+      mKeyValueStore[key].dataListValue = new std::vector<Data>(value);
+   }
+}
+
+const std::vector<Data>&
+KeyValueStore::getDataListValue(Key key) const
+{
+   static const std::vector<Data> empty;
+   if(!mKeyValueStore[key].dataListValue)
+   {
+      return empty;
+   }
+   return *mKeyValueStore[key].dataListValue;
+}
+
+std::vector<Data>&
+KeyValueStore::getDataListValue(Key key)
+{
+   if(!mKeyValueStore[key].dataListValue)
+   {
+      mKeyValueStore[key].dataListValue = new std::vector<Data>();
+   }
+   return *mKeyValueStore[key].dataListValue;
+}
+
 }
 
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

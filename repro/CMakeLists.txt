@@ -101,6 +101,7 @@ set(INCLUDES
    monkeys/StaticRoute.hxx
    monkeys/StrictRouteFixup.hxx
    monkeys/GeoProximityTargetSorter.hxx
+   monkeys/LoadBalancerTargetHandler.hxx
    monkeys/RequestFilter.hxx
    monkeys/MessageSilo.hxx
    MySqlDb.hxx
@@ -210,6 +211,7 @@ add_library(reprolib
    monkeys/QValueTargetHandler.cxx
    monkeys/SimpleTargetHandler.cxx
    monkeys/GeoProximityTargetSorter.cxx
+   monkeys/LoadBalancerTargetHandler.cxx
    monkeys/RequestFilter.cxx
    monkeys/MessageSilo.cxx
 

@@ -455,6 +455,7 @@
     <ClCompile Include="monkeys\CertificateAuthenticator.cxx" />
     <ClCompile Include="monkeys\CookieAuthenticator.cxx" />
     <ClCompile Include="monkeys\GeoProximityTargetSorter.cxx" />
+    <ClCompile Include="monkeys\LoadBalancerTargetHandler.cxx" />
     <ClCompile Include="monkeys\MessageSilo.cxx" />
     <ClCompile Include="monkeys\RequestFilter.cxx" />
     <ClCompile Include="PersistentMessageQueue.cxx" />
@@ -550,6 +551,7 @@
     <ClInclude Include="monkeys\CertificateAuthenticator.hxx" />
     <ClInclude Include="monkeys\CookieAuthenticator.hxx" />
     <ClInclude Include="monkeys\GeoProximityTargetSorter.hxx" />
+    <ClInclude Include="monkeys\LoadBalancerTargetHandler.hxx" />
     <ClInclude Include="monkeys\MessageSilo.hxx" />
     <ClInclude Include="monkeys\RequestFilter.hxx" />
     <ClInclude Include="PersistentMessageQueue.hxx" />

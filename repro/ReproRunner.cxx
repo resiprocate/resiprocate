@@ -71,6 +71,7 @@
 #include "repro/monkeys/QValueTargetHandler.hxx"
 #include "repro/monkeys/SimpleTargetHandler.hxx"
 #include "repro/monkeys/GeoProximityTargetSorter.hxx"
+#include "repro/monkeys/LoadBalancerTargetHandler.hxx"
 #include "repro/monkeys/RequestFilter.hxx"
 #include "repro/monkeys/MessageSilo.hxx"
 #include "repro/monkeys/CertificateAuthenticator.hxx"
@@ -2006,6 +2007,13 @@ void  // Baboons
 ReproRunner::makeTargetProcessorChain(ProcessorChain& chain)
 {
    resip_assert(mProxyConfig);
+
+   if(!mProxyConfig->getConfigData("LoadBalancerContactFeatures", "").empty() ||
+      !mProxyConfig->getConfigData("LoadBalancerRequestUriFilter", "").empty())
+   {
+      // First: it holds the targets of the requests it takes back from the baboons after it
+      addProcessor(chain, std::unique_ptr<Processor>(new LoadBalancerTargetHandler(*mProxyConfig)));
+   }
 
 #ifndef RESIP_FIXED_POINT
    if(mProxyConfig->getConfigBool("GeoProximityTargetSorting", false))

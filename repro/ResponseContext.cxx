@@ -405,6 +405,17 @@ ResponseContext::areAllTransactionsTerminated() const
 }
 
 bool
+ResponseContext::forwardBestResponseIfDone()
+{
+   if(mRequestContext.mHaveSentFinalResponse || !areAllTransactionsTerminated() || !mBestResponse.isResponse())
+   {
+      return false;
+   }
+   forwardBestResponse();
+   return true;
+}
+
+bool
 ResponseContext::isCandidate(const resip::Data& tid) const
 {
    TransactionMap::const_iterator i=mCandidateTransactionMap.find(tid);
@@ -423,6 +434,14 @@ ResponseContext::isTerminated(const resip::Data& tid) const
 {
    TransactionMap::const_iterator i=mTerminatedTransactionMap.find(tid);
    return i!=mTerminatedTransactionMap.end();
+}
+
+bool
+ResponseContext::hasReceivedProvisional(const resip::Data& tid) const
+{
+   // Each provisional response restarts Timer C with the next serial
+   auto i = mTimerCSerial.find(tid);
+   return i != mTimerCSerial.end() && i->second > TimerCSerialInit;
 }
 
 void 
@@ -1325,9 +1344,13 @@ ResponseContext::processResponse(SipMessage& response)
             {
                mBestResponse = response;
                mBestPriority=0; //6xx class responses take precedence over all 3xx,4xx, and 5xx
+               // RFC 3261 16.7 step 5: SHOULD cancel the pending branches, and MUST NOT create any new
+               // ones.  For every method the targets not yet tried are dropped (just marked terminated:
+               // nothing goes on the wire), so a target processor cannot start them.  Only INVITE
+               // branches that have started are CANCELled (RFC 3261 9.1: a CANCEL SHOULD NOT be sent
+               // for any other method), so only they need the Reason.
                if (mRequestContext.getOriginalRequest().method() == INVITE)
                {
-                  // CANCEL INVITE branches
                   Tokens reasons;
                   Token reason("SIP");
                   reason.param(p_cause) = code;
@@ -1336,6 +1359,10 @@ ResponseContext::processResponse(SipMessage& response)
                   reason.getParameterByEnum(ParameterTypes::text)->setQuoted(true);
                   reasons.push_back(reason);
                   cancelAllClientTransactions(&reasons);
+               }
+               else
+               {
+                  cancelAllClientTransactions();
                }
             }
             

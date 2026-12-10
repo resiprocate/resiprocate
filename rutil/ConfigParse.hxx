@@ -60,6 +60,10 @@ public:
    bool getConfigValue(const resip::Data& name, std::vector<int>& value) const;
    bool getConfigValue(const resip::Data& name, std::set<resip::Data> &value) const;
 
+   // Splits a list setting into its items, as the list getters above do: items are separated by
+   // commas and/or white space, and empty items are dropped
+   static void splitList(const resip::Data& text, std::vector<resip::Data>& items);
+
    typedef HashMap<int, NestedConfigParse> NestedConfigMap;
    NestedConfigMap getConfigNested(const resip::Data& mapsPrefix) const;
 
@@ -124,6 +128,7 @@ EncodeStream& operator<<(EncodeStream& strm, const ConfigParse& config);
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * Copyright (C) 2013-2023 Daniel Pocock https://danielpocock.com
  * Copyright (C) 2023 Software Freedom Institute LLC https://softwarefreedom.institute

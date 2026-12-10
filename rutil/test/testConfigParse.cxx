@@ -71,11 +71,27 @@ main(int argc, char *argv[])
       assert(values[2] == 443);
    }
 
+   {
+      // Commas and/or white space separate the items; empty items are dropped
+      std::vector<Data> items;
+      ConfigParse::splitList(" a , b,,c d\t,e, ", items);
+      assert(items.size() == 5);
+      assert(items[0] == "a" && items[1] == "b" && items[2] == "c" && items[3] == "d" && items[4] == "e");
+      items.clear();
+      ConfigParse::splitList("", items);
+      assert(items.empty());
+      ConfigParse::splitList(" , ", items);
+      assert(items.empty());
+   }
+
+   std::cerr << "All OK" << std::endl;
+
    return 0;
 }
 
 /* ====================================================================
  *
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (C) 2014-2023 Daniel Pocock https://danielpocock.com
  * Copyright (C) 2023 Software Freedom Institute LLC https://softwarefreedom.institute
  *

@@ -25,6 +25,7 @@
 namespace repro
 {
     class QValueTargetHandler;
+    class LoadBalancerTargetHandler;
 }
 
 class TfmProxyConfig : public repro::ProxyConfig
@@ -61,6 +62,12 @@ class TestRepro : public TestProxy
       virtual void deleteTrustedHost(const resip::Data& host, resip::TransportType transport, short port = 0, short mask = 0, short family=resip::V4);
 
       void setQValueTargetHandlerCancelGroups(bool enabled);
+      // 0 (the default) tries all the targets
+      void setLoadBalancerMaxAttempts(unsigned int maxAttempts);
+      // 0 turns the no-response timer off; the default is 2000
+      void setLoadBalancerNoResponseTimeoutMs(unsigned int timeoutMs);
+      // Forgets every node the load balancer has demoted
+      void clearLoadBalancerDemotions();
 
    private:
       repro::ProcessorChain &makeRequestProcessorChain(repro::ProcessorChain &chain,
@@ -86,13 +93,15 @@ class TestRepro : public TestProxy
       repro::ProcessorChain mRequestProcessors;
       repro::ProcessorChain mResponseProcessors;
       repro::ProcessorChain mTargetProcessors;
+      // Set by makeTargetProcessorChain while mProxy is constructed, so declared before it: declared
+      // after it, their initializers would run later and set them back to null
+      repro::QValueTargetHandler *mQValueTargetHandler = nullptr;
+      repro::LoadBalancerTargetHandler *mLoadBalancerTargetHandler = nullptr;
       resip::InMemoryRegistrationDatabase mRegData;
       repro::Proxy mProxy;
       resip::DialogUsageManager* mDum;
       resip::DumThread* mDumThread;
       std::unique_ptr<resip::CongestionManager> mCongestionManager;
-
-      repro::QValueTargetHandler *mQValueTargetHandler = nullptr;
 };
 
 #endif

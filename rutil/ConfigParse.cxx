@@ -360,6 +360,30 @@ ConfigParse::getConfigUnsignedShort(const resip::Data& name, int defaultValue) c
    return ret;
 }
 
+// Empty items, as in "a,,b" or "a , b", are dropped
+void
+ConfigParse::splitList(const Data& text, std::vector<Data>& items)
+{
+   ParseBuffer pb(text);
+   Data item;
+   while(!pb.eof())
+   {
+      pb.skipWhitespace();
+      const char *start = pb.position();
+      pb.skipToOneOf(ParseBuffer::Whitespace, ",");
+      pb.data(item, start);
+      if(!item.empty())
+      {
+         items.push_back(item);
+      }
+      pb.skipWhitespace();
+      if(!pb.eof() && *pb.position() == ',')
+      {
+         pb.skipChar();
+      }
+   }
+}
+
 bool 
 ConfigParse::getConfigValue(const resip::Data& name, std::vector<resip::Data> &value) const
 {
@@ -369,20 +393,7 @@ ConfigParse::getConfigValue(const resip::Data& name, std::vector<resip::Data> &v
    for (ConfigValuesMap::const_iterator it=valuesIts.first; it!=valuesIts.second; ++it)
    {
       found = true;
-      ParseBuffer pb(it->second);
-      Data item;
-      while(!it->second.empty() && !pb.eof())
-      {
-         pb.skipWhitespace();
-         const char *start = pb.position();
-         pb.skipToOneOf(ParseBuffer::Whitespace, ",");  // allow white space 
-         pb.data(item, start);
-         value.push_back(item);
-         if(!pb.eof())
-         {
-            pb.skipChar();
-         }
-      }
+      splitList(it->second, value);
    }
 
    return found;
@@ -414,20 +425,9 @@ ConfigParse::getConfigValue(const resip::Data& name, std::set<resip::Data> &valu
    for (ConfigValuesMap::const_iterator it=valuesIts.first; it!=valuesIts.second; ++it)
    {
       found = true;
-      ParseBuffer pb(it->second);
-      Data item;
-      while(!it->second.empty() && !pb.eof())
-      {
-         pb.skipWhitespace();
-         const char *start = pb.position();
-         pb.skipToOneOf(ParseBuffer::Whitespace, ",");  // allow white space
-         pb.data(item, start);
-         value.insert(item);
-         if(!pb.eof())
-         {
-            pb.skipChar();
-         }
-      }
+      std::vector<Data> items;
+      splitList(it->second, items);
+      value.insert(items.begin(), items.end());
    }
 
    return found;
@@ -546,6 +546,7 @@ operator<<(EncodeStream& strm, const ConfigParse& config)
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * Copyright (C) 2013-2023 Daniel Pocock https://danielpocock.com
  * Copyright (C) 2023 Software Freedom Institute LLC https://softwarefreedom.institute

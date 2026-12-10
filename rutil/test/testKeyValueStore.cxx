@@ -141,12 +141,40 @@ main()
       foo.getModifyTest();
    }
 
+   {
+      cerr << "!! Test data list values" << endl;
+      KeyValueStore store;
+      KeyValueStore::Key listKey = store.allocateNewKey();
+      KeyValueStore::Key unsetKey = store.allocateNewKey();
+      const KeyValueStore& constStore = store;
+      assert(constStore.getDataListValue(listKey).empty());
+
+      std::vector<Data> list;
+      list.push_back("one");
+      list.push_back("two");
+      store.setDataListValue(listKey, list);
+      assert(constStore.getDataListValue(listKey) == list);
+      assert(constStore.getDataListValue(unsetKey).empty());
+
+      store.getDataListValue(listKey).push_back("three");  // modify in place
+      assert(constStore.getDataListValue(listKey).size() == 3);
+      assert(constStore.getDataListValue(listKey)[2] == "three");
+      store.getDataListValue(unsetKey).push_back("new");
+      assert(constStore.getDataListValue(unsetKey).size() == 1);
+
+      store.setDataListValue(listKey, std::vector<Data>());  // set a second time
+      assert(constStore.getDataListValue(listKey).empty());
+      // The store's destructor frees the lists
+   }
+
    cerr << "All OK" << endl;
    return 0;
 }
 
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
+ * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * 
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions

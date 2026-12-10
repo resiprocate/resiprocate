@@ -12,6 +12,7 @@
 
 #include <signal.h>
 #include "resip/stack/ApiCheckList.hxx"
+#include "resip/stack/ExtensionParameter.hxx"
 #include "resip/stack/InteropHelper.hxx"
 #include "rutil/Logger.hxx"
 #include "rutil/Random.hxx"
@@ -4208,6 +4209,507 @@ class TestHolder : public ReproFixture
                jasonTcp->expect(REGISTER/200, from(proxy), WaitForResponse, derek->bye(*jasonTcp)),
                jasonTcp->expect(BYE, from(proxy), WaitForResponse, jasonTcp->ok()),
                derek->expect(BYE/200, contact(jasonTcp), WaitForResponse, derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   // The load balancer tests register jason's and derek's contacts under enlai's AOR, as the
+   // servers of a pool that carry the +sip.srs feature tag (LoadBalancerContactFeatures in TestRepro).
+   // derek's has q=0, so the load balancer tries jason first.
+   // jason, then derek (q=0, so tried last), registered as pool's contacts (enlai by default); with
+   // derekTagged false only jason's contact has +sip.srs
+   bool registerLoadBalancedPool(TestUser* pool = 0, bool derekTagged = true)
+   {
+      if(!pool)
+      {
+         pool = enlai;
+      }
+      if(resip::InteropHelper::getRRTokenHackEnabled())
+      {
+         WarningLog(<<"This test uses third-party registrations, and will not work with the flow-token hack enabled.");
+         return false;
+      }
+
+      resip::NameAddr jasonc=*(jason->getDefaultContacts().begin());
+      jasonc.param(resip::ExtensionParameter("+sip.srs"));
+      resip::NameAddr derekc=*(derek->getDefaultContacts().begin());
+      if(derekTagged)
+      {
+         derekc.param(resip::ExtensionParameter("+sip.srs"));
+      }
+      derekc.param(p_q)=0.0;
+
+      set<NameAddr> contacts;
+      contacts.insert(jasonc);
+      contacts.insert(derekc);
+
+      Seq
+      (
+         pool->registerUser(60,contacts),
+         pool->expect(REGISTER/407,from(proxy),WaitForResponse,pool->digestRespond()),
+         pool->expect(REGISTER/200,from(proxy),WaitForResponse,pool->noAction()),
+         WaitForEndOfSeq
+      );
+      ExecuteSequences();
+      return true;
+   }
+
+   void testLoadBalancerFailover()
+   {
+      WarningLog(<<"*!testLoadBalancerFailover!*");
+      // The first server is full (486): the INVITE goes to the next one, and only then
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send486()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     derek->expect(INVITE,contact(david),WaitForCommand,chain(derek->ring(),derek->answer()))
+                  )
+               ),
+               david->expect(INVITE/180,from(derek),WaitFor180,david->noAction()),
+               david->expect(INVITE/200,from(derek),WaitForResponse,david->ack()),
+               derek->expect(ACK,contact(david),WaitForAck,derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerPassBack()
+   {
+      WarningLog(<<"*!testLoadBalancerPassBack!*");
+      // 488 is not a failover code (every server would answer the same): it goes back to the
+      // caller, and the second server never gets the INVITE
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send488()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     david->expect(INVITE/488,from(proxy),WaitForResponse,david->ack())
+                  )
+               )
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerAllBusy()
+   {
+      WarningLog(<<"*!testLoadBalancerAllBusy!*");
+      // Every server is full: the caller gets the 486 once both have been tried
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send486()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     derek->expect(INVITE,contact(david),WaitForCommand,derek->send486())
+                  )
+               ),
+               And
+               (
+                  Sub
+                  (
+                     derek->expect(ACK,from(proxy),WaitForResponse,derek->noAction())
+                  ),
+                  Sub
+                  (
+                     david->expect(INVITE/486,from(proxy),WaitForResponse,david->ack())
+                  )
+               )
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerMaxAttempts()
+   {
+      WarningLog(<<"*!testLoadBalancerMaxAttempts!*");
+      // LoadBalancerMaxAttempts = 1: after the first server's 486 the caller gets it, and the
+      // second server never gets the INVITE (ReproFixture::tearDown sets it back to 0)
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+      dynamic_cast<TestRepro *>(ReproFixture::proxy)->setLoadBalancerMaxAttempts(1);
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send486()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     david->expect(INVITE/486,from(proxy),WaitForResponse,david->ack())
+                  )
+               )
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   // jason, then derek: the same shape as testLoadBalancerAllBusy, for a pool on any AOR
+   void allBusyCall(TestUser* pool)
+   {
+      Seq
+      (
+         david->invite(*pool),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send486()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     derek->expect(INVITE,contact(david),WaitForCommand,derek->send486())
+                  )
+               ),
+               And
+               (
+                  Sub
+                  (
+                     derek->expect(ACK,from(proxy),WaitForResponse,derek->noAction())
+                  ),
+                  Sub
+                  (
+                     david->expect(INVITE/486,from(proxy),WaitForResponse,david->ack())
+                  )
+               )
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerStrayContact()
+   {
+      WarningLog(<<"*!testLoadBalancerStrayContact!*");
+      // derek registers on the pool's AOR without +sip.srs (a stray registration): only jason is
+      // load balanced, and derek never gets the INVITE, even after jason's 486.  enlai's Request-URI
+      // does not match LoadBalancerRequestUriFilter (see TestRepro), so derek matches neither.
+      if(!registerLoadBalancedPool(enlai, false))
+      {
+         return;
+      }
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send486()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     david->expect(INVITE/486,from(proxy),WaitForResponse,david->ack())
+                  )
+               )
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerRequestUriFilter()
+   {
+      WarningLog(<<"*!testLoadBalancerRequestUriFilter!*");
+      // jozsef's Request-URI matches LoadBalancerRequestUriFilter (see TestRepro): its targets are
+      // tried one at a time although neither has a contact feature
+      if(!registerLoadBalancedPool(jozsef, false))
+      {
+         return;
+      }
+      allBusyCall(jozsef);
+   }
+   void testLoadBalancerNonInvite6xx()
+   {
+      WarningLog(<<"*!testLoadBalancerNonInvite6xx!*");
+      // A 6xx to a MESSAGE (in LoadBalancerMethods, see TestRepro) ends the search: no new branch
+      // may be started after a 6xx (RFC 3261 16.7 step 5), so derek never gets the MESSAGE
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+
+      Seq
+      (
+         david->message(*enlai, "Ping"),
+         david->expect(MESSAGE/407,from(proxy),WaitForResponse,david->digestRespond()),
+         jason->expect(MESSAGE,from(proxy),WaitForCommand,jason->send603()),
+         david->expect(MESSAGE/603,from(proxy),WaitForResponse,david->noAction()),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   // The no-response timeout the silent node tests use (ReproFixture::tearDown sets the default back)
+   static const int LoadBalancerNoResponseTimeoutMs = 100;
+
+   void testLoadBalancerSilentNodeOtherAnswers()
+   {
+      WarningLog(<<"*!testLoadBalancerSilentNodeOtherAnswers!*");
+      // jason does not respond (a frozen server): after LoadBalancerNoResponseTimeoutMs derek is
+      // tried as well, without cancelling jason, and answers.  Then jason is cancelled, but the stack
+      // holds the CANCEL (and stops retransmitting the INVITE) until jason sends a provisional
+      // response (RFC 3261 9.1): jason gets the CANCEL once it wakes up and rings.
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+      dynamic_cast<TestRepro *>(ReproFixture::proxy)->setLoadBalancerNoResponseTimeoutMs(LoadBalancerNoResponseTimeoutMs);
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               // Wakes up well after derek has answered.  No retransmission comes first: the INVITE
+               // was abandoned when derek answered, before Timer A (T1) fired.
+               jason->expect(INVITE,contact(david),WaitForCommand,chain(jason->pause(resip::Timer::T1*2),jason->ring())),
+               jason->expect(CANCEL,from(proxy),resip::Timer::T1*2+WaitForCommand,chain(jason->ok(),jason->send487())),
+               jason->expect(ACK,from(proxy),WaitForAck,jason->noAction())
+            ),
+            Sub
+            (
+               derek->expect(INVITE,contact(david),LoadBalancerNoResponseTimeoutMs+WaitForCommand,chain(derek->ring(),derek->answer())),
+               david->expect(INVITE/180,from(derek),WaitFor180,david->noAction()),
+               david->expect(INVITE/200,from(derek),WaitForResponse,david->ack()),
+               derek->expect(ACK,contact(david),WaitForAck,derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerSilentNodeOthersFail()
+   {
+      WarningLog(<<"*!testLoadBalancerSilentNodeOthersFail!*");
+      // jason does not respond, so derek is tried as well, and is full (486).  The caller's response
+      // waits for jason, which was only slow: it wakes up on the first INVITE retransmission (T1)
+      // and answers, so the call goes to jason rather than failing with derek's 486.
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+      dynamic_cast<TestRepro *>(ReproFixture::proxy)->setLoadBalancerNoResponseTimeoutMs(LoadBalancerNoResponseTimeoutMs);
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->noAction()),
+               jason->expect(INVITE,contact(david),resip::Timer::T1+RetransmitSlack,chain(jason->ring(),jason->answer())),
+               david->expect(INVITE/180,from(jason),WaitFor180,david->noAction()),
+               david->expect(INVITE/200,from(jason),WaitForResponse,david->ack()),
+               jason->expect(ACK,contact(david),WaitForAck,jason->noAction())
+            ),
+            Sub
+            (
+               derek->expect(INVITE,contact(david),LoadBalancerNoResponseTimeoutMs+WaitForCommand,derek->send486()),
+               derek->expect(ACK,from(proxy),WaitForAck,derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+   }
+
+   void testLoadBalancerBusyDemotion()
+   {
+      WarningLog(<<"*!testLoadBalancerBusyDemotion!*");
+      // jason (q=1) is full (486), so derek (q=0) takes the call.  jason is then demoted: the next
+      // call goes to derek first, and jason never sees it.
+      if(!registerLoadBalancedPool())
+      {
+         return;
+      }
+
+      Seq
+      (
+         david->invite(*enlai),
+         optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction())),
+         david->expect(INVITE/407,from(proxy),WaitForResponse,chain(david->ack(),david->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(david->expect(INVITE/100,from(proxy),WaitFor100,david->noAction()))
+            ),
+            Sub
+            (
+               jason->expect(INVITE,contact(david),WaitForCommand,jason->send486()),
+               And
+               (
+                  Sub
+                  (
+                     jason->expect(ACK,from(proxy),WaitForResponse,jason->noAction())
+                  ),
+                  Sub
+                  (
+                     derek->expect(INVITE,contact(david),WaitForCommand,chain(derek->ring(),derek->answer()))
+                  )
+               ),
+               david->expect(INVITE/180,from(derek),WaitFor180,david->noAction()),
+               david->expect(INVITE/200,from(derek),WaitForResponse,david->ack()),
+               derek->expect(ACK,contact(david),WaitForAck,derek->noAction())
+            )
+         ),
+         WaitForEndOfTest
+      );
+      ExecuteSequences();
+
+      Seq
+      (
+         cullen->invite(*enlai),
+         optional(cullen->expect(INVITE/100,from(proxy),WaitFor100,cullen->noAction())),
+         cullen->expect(INVITE/407,from(proxy),WaitForResponse,chain(cullen->ack(),cullen->digestRespond())),
+         And
+         (
+            Sub
+            (
+               optional(cullen->expect(INVITE/100,from(proxy),WaitFor100,cullen->noAction()))
+            ),
+            Sub
+            (
+               derek->expect(INVITE,contact(cullen),WaitForCommand,chain(derek->ring(),derek->answer())),
+               cullen->expect(INVITE/180,from(derek),WaitFor180,cullen->noAction()),
+               cullen->expect(INVITE/200,from(derek),WaitForResponse,cullen->ack()),
+               derek->expect(ACK,contact(cullen),WaitForAck,derek->noAction())
             )
          ),
          WaitForEndOfTest
@@ -11589,6 +12091,16 @@ class MyTestCase
          TEST(testAckForReInviteReroutedToNewOutboundFlow);
          TEST(testInDialogRequestAfterOutboundUnregister);
          TEST(testInDialogRequestAfterOutboundReRegisterAndUnregister);
+         TEST(testLoadBalancerFailover);
+         TEST(testLoadBalancerPassBack);
+         TEST(testLoadBalancerAllBusy);
+         TEST(testLoadBalancerMaxAttempts);
+         TEST(testLoadBalancerStrayContact);
+         TEST(testLoadBalancerRequestUriFilter);
+         TEST(testLoadBalancerNonInvite6xx);
+         TEST(testLoadBalancerSilentNodeOtherAnswers);
+         TEST(testLoadBalancerSilentNodeOthersFail);
+         TEST(testLoadBalancerBusyDemotion);
 
          // .bwc. This needs to come last, since it tears down one of the test-
          // user's transports.

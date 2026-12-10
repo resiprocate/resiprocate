@@ -13,6 +13,7 @@
 #include "repro/monkeys/LocationServer.hxx"
 #include "repro/monkeys/StaticRoute.hxx"
 #include "repro/monkeys/StrictRouteFixup.hxx"
+#include "repro/monkeys/LoadBalancerTargetHandler.hxx"
 #include "repro/monkeys/OutboundTargetHandler.hxx"
 #include "repro/monkeys/QValueTargetHandler.hxx"
 #include "repro/monkeys/SimpleTargetHandler.hxx"
@@ -53,6 +54,10 @@ TfmProxyConfig::TfmProxyConfig(AbstractDb* db, const CommandLineParser& args, in
 
    insertConfigValue("ForceRecordRouting", "true");
    insertConfigValue("EnableBindingTokens", "true");  // the outbound flow tests rely on them
+   // Only the load balancer tests register with +sip.srs, send MESSAGE to a pool, or call jozsef
+   insertConfigValue("LoadBalancerContactFeatures", "+sip.srs");
+   insertConfigValue("LoadBalancerRequestUriFilter", "^sip:jozsef@");
+   insertConfigValue("LoadBalancerMethods", "INVITE, MESSAGE");
    //insertConfigValue("RecordRouteUri", "sip:127.0.0.1:5060");  // Set below per transport
 }
 
@@ -274,6 +279,7 @@ TestRepro::TestRepro(const resip::Data& name,
 TestRepro::~TestRepro()
 {
    mQValueTargetHandler = nullptr;
+   mLoadBalancerTargetHandler = nullptr;
 
    mDumThread->shutdown();
    mDumThread->join();
@@ -345,6 +351,11 @@ ProcessorChain &
 TestRepro::makeTargetProcessorChain(ProcessorChain &chain, ProxyConfig &config)
 {
    ProcessorChain *baboons = new ProcessorChain(Processor::TARGET_CHAIN);
+
+   // First, as in ReproRunner
+   repro::LoadBalancerTargetHandler *loadBalancer = new repro::LoadBalancerTargetHandler(config);
+   baboons->addProcessor(std::unique_ptr<Processor>(loadBalancer));
+   mLoadBalancerTargetHandler = loadBalancer;
 
    QValueTargetHandler *qval = new QValueTargetHandler(config);
    baboons->addProcessor(std::unique_ptr<Processor>(qval));
@@ -435,4 +446,31 @@ TestRepro::setQValueTargetHandlerCancelGroups(bool enabled)
     {
         ErrLog(<< "Unable to adjust QValueCancelBetweenForkGroups setting: QValueTargetHandler is NULL");
     }
+}
+
+void
+TestRepro::setLoadBalancerMaxAttempts(unsigned int maxAttempts)
+{
+   if (mLoadBalancerTargetHandler)
+   {
+      mLoadBalancerTargetHandler->setMaxAttempts(maxAttempts);
+   }
+}
+
+void
+TestRepro::setLoadBalancerNoResponseTimeoutMs(unsigned int timeoutMs)
+{
+   if (mLoadBalancerTargetHandler)
+   {
+      mLoadBalancerTargetHandler->setNoResponseTimeoutMs(timeoutMs);
+   }
+}
+
+void
+TestRepro::clearLoadBalancerDemotions()
+{
+   if (mLoadBalancerTargetHandler)
+   {
+      mLoadBalancerTargetHandler->clearDemotions();
+   }
 }

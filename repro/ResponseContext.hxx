@@ -212,11 +212,30 @@ class ResponseContext
          @returns true iff this target is in state Terminated
       */
       bool isTerminated(const resip::Data& tid) const;
-      
+
+      /**
+         @returns true iff this INVITE target has received a provisional
+         response (100 included).  Always false for other methods, which
+         have no Timer C.
+      */
+      bool hasReceivedProvisional(const resip::Data& tid) const;
+
       /**
          @returns true iff all targets are in state Terminated
       */
       bool areAllTransactionsTerminated() const;
+
+      /**
+         Forwards the best response received so far, if every transaction has
+         ended and no final response has been sent yet.  For a target
+         processor that ends the search early, by terminating the Candidate
+         transactions it was holding back after a final response: that
+         response was not forwarded when it arrived, since Candidates were
+         still waiting then.
+
+         @returns true iff the best response was forwarded.
+      */
+      bool forwardBestResponseIfDone();
 
       
       int getPriority(const resip::SipMessage& msg);
@@ -300,6 +319,7 @@ operator<<(EncodeStream& strm, const repro::ResponseContext& rc);
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

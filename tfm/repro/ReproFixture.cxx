@@ -159,6 +159,10 @@ ReproFixture::tearDown()
 
    // Restore default QValueTargetHandler config 
    dynamic_cast<TestRepro *>(proxy)->setQValueTargetHandlerCancelGroups(true);
+   dynamic_cast<TestRepro *>(proxy)->setLoadBalancerMaxAttempts(0);
+   dynamic_cast<TestRepro *>(proxy)->setLoadBalancerNoResponseTimeoutMs(2000);
+   // A 486 in one test must not change the order targets are tried in the next
+   dynamic_cast<TestRepro *>(proxy)->clearLoadBalancerDemotions();
    jason->clean();
    jason1->clean();
    jason2->clean();

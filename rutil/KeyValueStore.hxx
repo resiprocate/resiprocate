@@ -33,6 +33,11 @@ public:
    const Data& getDataValue(Key key) const;
    Data& getDataValue(Key key);
 
+   // A list of Data: an unset key reads as an empty list
+   void setDataListValue(Key key, const std::vector<Data>& value);
+   const std::vector<Data>& getDataListValue(Key key) const;
+   std::vector<Data>& getDataListValue(Key key);
+
    void setBoolValue(Key key, bool value) { mKeyValueStore[key].boolValue = value; }
    const bool& getBoolValue(Key key) const { return mKeyValueStore[key].boolValue; }
    bool& getBoolValue(Key key) { return mKeyValueStore[key].boolValue; }
@@ -65,6 +70,7 @@ protected:
    struct Value
    {
       resip::Data* dataValue;
+      std::vector<resip::Data>* dataListValue;
       union
       {
          bool           boolValue;
@@ -93,6 +99,7 @@ EncodeStream& operator<<(EncodeStream& strm, const KeyValueStore& store);
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without
