@@ -15,6 +15,7 @@
 
 #include "rutil/Data.hxx"
 #include "rutil/DataException.hxx"
+#include "rutil/FileSystem.hxx"
 #include "rutil/ParseBuffer.hxx"
 #include "rutil/vmd5.hxx"
 #include "rutil/Coders.hxx"
@@ -2563,35 +2564,27 @@ Data::escapeToStream(std::ostream& str,
 Data
 Data::fromFile(const Data& filename)
 {
-   ifstream is;
-   is.open(filename.c_str(), ios::binary );
-   if ( !is.is_open() )
+   FILE* file = FileSystem::fopen(filename, "rb");
+   if (!file)
    {
       throw DataException("Could not read file " + filename, __FILE__,__LINE__);
    }
 
-   resip_assert(is.is_open());
-
-   int length = 0;
-
    // get length of file:
-#if !defined(__MSL_CPP__) || (__MSL_CPP_ >= 0x00012000)
-   is.seekg (0, ios::end);
-   length = (int)is.tellg();
-   is.seekg (0, ios::beg);
-#else
-   // this is a work around for a bug in CodeWarrior 9's implementation of seekg.
-   // http://groups.google.ca/group/comp.sys.mac.programmer.codewarrior/browse_frm/thread/a4279eb75f3bd55a
-   FILE * tmpFile = fopen(filename.c_str(), "r+b");
-   resip_assert(tmpFile != NULL);
-   fseek(tmpFile, 0, SEEK_END);
-   length = ftell(tmpFile);
-   fseek(tmpFile, 0, SEEK_SET);
-#endif // __MWERKS__
+   long length = -1;
+   if (fseek(file, 0, SEEK_END) == 0)
+   {
+      length = ftell(file);
+      if (length != -1 && fseek(file, 0, SEEK_SET) != 0)
+      {
+         length = -1;
+      }
+   }
 
-   // tellg/tell will return -1 if the stream is bad
+   // ftell/fseek return -1 if the stream is bad
    if (length == -1)
    {
+      fclose(file);
       throw DataException("Could not seek into file ",
                                     __FILE__,__LINE__);
    }
@@ -2601,13 +2594,15 @@ Data::fromFile(const Data& filename)
    char* buffer = new char [length+1];
 
    // read data as a block:
-   is.read (buffer,length);
+   const size_t count = fread(buffer, 1, (size_t)length, file);
+   fclose(file);
+   if (count != (size_t)length)
+   {
+      delete [] buffer;
+      throw DataException("Could not read file " + filename, __FILE__,__LINE__);
+   }
 
-   Data target(Data::Take, buffer, length);
-
-   is.close();
-
-   return target;
+   return Data(Data::Take, buffer, (size_type)length);
 }
 
 HashValueImp(resip::Data, data.hash());

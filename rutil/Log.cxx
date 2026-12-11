@@ -8,6 +8,7 @@
 #include <fstream>
 #include <stdio.h>
 #include "rutil/Data.hxx"
+#include "rutil/FileSystem.hxx"
 
 #ifndef WIN32
 #include <sys/time.h>
@@ -1233,7 +1234,7 @@ Log::ThreadData::Instance(unsigned int bytesToWrite)
                   delete mLogger;
 
                   // Keep all log files, rename the log file with timestamp
-                  rename(logFileName.c_str(), oldLogFileName.c_str());
+                  FileSystem::rename(logFileName, oldLogFileName);
                }
                else
                {
@@ -1241,11 +1242,15 @@ Log::ThreadData::Instance(unsigned int bytesToWrite)
                   delete mLogger;
                   // Keep one backup file: Delete .old file, Rename log file to .old
                   // Could be expanded in the future to keep X backup log files
-                  remove(oldLogFileName.c_str());
-                  rename(logFileName.c_str(), oldLogFileName.c_str());
+                  FileSystem::remove(oldLogFileName);
+                  FileSystem::rename(logFileName, oldLogFileName);
                }
             }
-            mLogger = new std::ofstream(logFileName.c_str(), std::ios_base::out | std::ios_base::app);
+            {
+               std::ofstream* stream = new std::ofstream;
+               FileSystem::open(*stream, logFileName, std::ios_base::out | std::ios_base::app);
+               mLogger = stream;
+            }
             mLineCount = 0;
          }
          mLineCount++;

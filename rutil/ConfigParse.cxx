@@ -154,13 +154,18 @@ ConfigParse::parseConfigFile(const Data& filename)
       mConfigBasePath = pb.data(pb.start());
    }
 
-   ifstream configFile(filename.c_str());
-   
-   if(!configFile)
+   // Data::fromFile opens a UTF-8 path on Windows
+   Data fileContents;
+   try
+   {
+      fileContents = Data::fromFile(filename);
+   }
+   catch(const BaseException&)
    {
       Data exceptionString("Error opening/reading configuration file: " + filename);
       throw Exception(exceptionString,  __FILE__, __LINE__);
    }
+   istringstream configFile(string(fileContents.data(), fileContents.size()));
 
    string sline;
    while(getline(configFile, sline)) 
