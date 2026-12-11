@@ -12,6 +12,7 @@
 /* The Makefile system may define the following:
  * HAVE_EPOLL: system call epoll() is available
  * HAVE_POLL: system call poll() is available (Windows uses WSAPoll())
+ * HAVE_KQUEUE: kqueue() with EVFILT_USER is available (BSD, macOS, iOS)
  *
  * An implementation based upon FdSet (and select()) is always available.
  *
@@ -22,6 +23,10 @@
 
 #if defined(HAVE_EPOLL)
 #define RESIP_POLL_IMPL_EPOLL
+#endif
+
+#if defined(HAVE_KQUEUE)
+#define RESIP_POLL_IMPL_KQUEUE
 #endif
 
 #if defined(HAVE_POLL) || (_WIN32_WINNT >= 0x0600)
@@ -80,9 +85,9 @@ class FdPollGrp
       FdPollGrp();
       virtual ~FdPollGrp();
 
-      typedef enum {FdSetImpl = 0, PollImpl, EPollImpl } ImplType;
+      typedef enum {FdSetImpl = 0, PollImpl, EPollImpl, KQueueImpl } ImplType;
 
-      /// Most readiness events the epoll group dispatches per waitAndProcess()
+      /// Most readiness events the epoll or kqueue group dispatches per waitAndProcess()
       enum { EpollMaxEventsPerWait = 200 };
 
       /// factory
@@ -95,7 +100,7 @@ class FdPollGrp
       virtual ImplType getImplType() const = 0;
 
       virtual FdPollItemHandle addPollItem(Socket sock, FdPollEventMask newMask, FdPollItemIf *item) = 0;
-      /// Like addPollItem(), but if the epoll group cannot add or modify
+      /// Like addPollItem(), but if the epoll or kqueue group cannot add or modify
       /// this registration, it reports that to the item as a deferred
       /// FPEM_Error instead of aborting, and a failed delete is only logged.
       /// The item must call delPollItem() and clean up on FPEM_Error, and
@@ -103,7 +108,9 @@ class FdPollGrp
       /// another item still holds asserts in debug builds and aborts if the
       /// epoll entry is still live (EEXIST); if the previous owner closed the
       /// fd without delPollItem(), release builds log it and take the fd
-      /// over. Other groups never abort on these failures, so for them this
+      /// over. The kqueue group does the same; its entry is live if the
+      /// previous item's filters can still be deleted.
+      /// Other groups never abort on these failures, so for them this
       /// is addPollItem().
       virtual FdPollItemHandle addPollItemNotifyOnFailure(Socket sock, FdPollEventMask newMask, FdPollItemIf *item)
       {
@@ -122,9 +129,9 @@ class FdPollGrp
       /// NOTE: "forever" may be a little as 60sec or as much as forever
       virtual bool waitAndProcess(int ms=0) = 0;
 
-      /// get the epoll-fd (epoll_create())
+      /// get the epoll fd (epoll_create()) or the kqueue fd (kqueue())
       /// This is fd (type int), not Socket. It may be -1 if epoll
-      /// is not enabled.
+      /// and kqueue are not enabled.
       virtual int getEPollFd() const;
 
       // Legacy API's (deprecated) - use waitAndProcess instead
