@@ -16,6 +16,14 @@
 #if defined(RESIP_POLL_IMPL_POLL) && !defined(WIN32)
 #  include <poll.h>
 #endif
+#ifdef RESIP_POLL_IMPL_KQUEUE
+#  include <stdint.h>
+#  include <sys/types.h>
+#  include <sys/event.h>
+#  include <sys/ioctl.h>
+#  include <sys/time.h>
+#  include <unistd.h>
+#endif
 
 using namespace resip;
 #define RESIPROCATE_SUBSYSTEM Subsystem::SIP
@@ -1222,6 +1230,640 @@ FdPollImplEpoll::epollWait(int waitMs)
 
 /*****************************************************************
  *
+ * FdPollImplKqueue
+ *
+ * kqueue() for systems without epoll (macOS, iOS, BSD). It follows
+ * FdPollImplEpoll, with these differences:
+ *  - registrations are always level-triggered; FPEM_Edge is ignored
+ *  - an item with neither Read nor Write registers nothing, so it gets no
+ *    error or hangup events either
+ *  - while unread data remains, Read comes before an error (reset): the
+ *    error follows on a later wait, once the item has read the data
+ *  - a closed and reused fd is detected by a modify that drops a filter,
+ *    but not by one that only adds filters (EV_ADD succeeds on the new fd)
+ *  - no lock, like epoll
+ *  - read and write readiness of an fd arrive as two kevents, each
+ *    delivered as its own callback, filtered by the item's current interest
+ *  - the wakeup for queued errors is an EVFILT_USER event, not an eventfd
+ *  - a kqueue is not inherited by fork() children: create the group
+ *    after fork
+ *
+ *****************************************************************/
+
+#ifdef RESIP_POLL_IMPL_KQUEUE
+
+namespace resip
+{
+
+class FdPollImplKqueue : public FdPollGrp
+{
+   public:
+      FdPollImplKqueue();
+      ~FdPollImplKqueue();
+
+      virtual const char*       getImplName() const { return "kqueue"; }
+      virtual ImplType getImplType() const { return KQueueImpl; }
+
+      virtual FdPollItemHandle  addPollItem(Socket fd,
+                                  FdPollEventMask newMask, FdPollItemIf *item);
+      virtual FdPollItemHandle  addPollItemNotifyOnFailure(Socket fd,
+                                  FdPollEventMask newMask, FdPollItemIf *item);
+      virtual void              modPollItem(FdPollItemHandle handle,
+                                  FdPollEventMask newMask);
+      virtual void              delPollItem(FdPollItemHandle handle);
+
+      virtual bool              waitAndProcess(int ms=0);
+
+      /// See baseclass. This is the kqueue fd (kqueue()), an int, not a Socket
+      virtual int               getEPollFd() const { return mKqueueFd; }
+      virtual void buildFdSet(FdSet& fdSet);
+      virtual bool processFdSet(FdSet& fdset);
+
+   protected:
+      enum ItemFlags
+      {
+         NotifyOnFailure = 0x01, // kevent() failures become a deferred FPEM_Error
+         ErrorQueued = 0x02,     // a deferred FPEM_Error is waiting in mErrorQueue
+         NotRegistered = 0x04    // the registration failed; there is nothing to delete
+      };
+
+      struct ItemInfo
+      {
+         ItemInfo() : mItem(NULL), mSerial(0), mFlags(0), mFilters(0) {}
+         FdPollItemIf*  mItem;
+         unsigned int   mSerial;  // identifies this registration of the fd
+         unsigned char  mFlags;   // ItemFlags
+         unsigned char  mFilters; // FPEM_Read/FPEM_Write: the knotes registered in the kernel
+      };
+
+      struct QueuedError
+      {
+         QueuedError(int fd, unsigned int serial) : mFd(fd), mSerial(serial) {}
+         int            mFd;
+         unsigned int   mSerial;
+      };
+
+      FdPollItemHandle          addItem(Socket fd, FdPollEventMask newMask,
+                                  FdPollItemIf *item, bool notifyOnFailure);
+      int                       changeFilters(int fd, FdPollEventMask wanted, ItemInfo& info);
+      void                      killCache(Socket fd);
+      bool                      kqueueWait(int ms);
+      void                      queueError(int fd);
+      void                      cancelError(ItemInfo& info);
+      bool                      processQueuedErrors();
+      void                      updateWakeup();
+
+      std::vector<ItemInfo>     mItems; // indexed by fd
+      unsigned int              mNextSerial;
+      int                       mKqueueFd;       // from kqueue()
+
+      /*
+       * Temporary cache of the events of one wait. It is a member so that
+       * delPollItem() can traverse it (killCache()).
+       */
+      std::vector<struct kevent> mEvCache;
+      int                       mEvCacheCur;
+      int                       mEvCacheLen;
+
+      /*
+       * Registrations whose kevent() change failed, reported as FPEM_Error
+       * on the next kqueueWait(); see FdPollImplEpoll for the details.
+       */
+      std::vector<QueuedError>  mErrorQueue;
+      unsigned int              mErrorsQueued; // registrations with ErrorQueued set
+
+      /*
+       * An EVFILT_USER event, registered and triggered while
+       * mErrorsQueued > 0: the kqueue fd stays readable, so that a
+       * select() over it (buildFdSet()) wakes up to deliver queued errors.
+       */
+      bool                      mWakeupSignaled;
+};
+
+};      // namespace
+
+// NOTE: shift by one so that fd=0 doesn't have NULL handle
+#define IMPL_KQUEUE_FdToHandle(fd) ((FdPollItemHandle)( ((char*)0) + ((fd)+1) ))
+#define IMPL_KQUEUE_HandleToFd(handle) ( ((char*)(handle)) - ((char*)0) - 1)
+
+// A killed cache entry has this ident (see killCache())
+#define IMPL_KQUEUE_KilledIdent ((uintptr_t)-1)
+
+FdPollImplKqueue::FdPollImplKqueue() :
+  mNextSerial(0),
+  mKqueueFd(-1),
+  mErrorsQueued(0),
+  mWakeupSignaled(false)
+{
+   if ( (mKqueueFd = kqueue()) < 0 )
+   {
+      CritLog(<<"kqueue() failed: "<<strError(errno));
+      abort();
+   }
+   mEvCache.resize(EpollMaxEventsPerWait);
+   mEvCacheCur = mEvCacheLen = 0;
+}
+
+FdPollImplKqueue::~FdPollImplKqueue()
+{
+   resip_assert( mEvCacheLen == 0 );  // poll not active
+   unsigned itemIdx;
+   for (itemIdx=0; itemIdx < mItems.size(); itemIdx++)
+   {
+      if (mItems[itemIdx].mItem)
+      {
+         CritLog(<<"FdPollItem idx="<<itemIdx
+               <<" not deleted prior to destruction");
+      }
+   }
+   if (mKqueueFd != -1)
+   {
+      close(mKqueueFd);
+   }
+}
+
+FdPollItemHandle
+FdPollImplKqueue::addPollItem(Socket fd, FdPollEventMask newMask, FdPollItemIf *item)
+{
+   return addItem(fd, newMask, item, false);
+}
+
+FdPollItemHandle
+FdPollImplKqueue::addPollItemNotifyOnFailure(Socket fd, FdPollEventMask newMask, FdPollItemIf *item)
+{
+   return addItem(fd, newMask, item, true);
+}
+
+/**
+   Makes the kernel registrations of fd match {wanted} (FPEM_Read and
+   FPEM_Write; FPEM_Error and FPEM_Edge add nothing) with one kevent()
+   call: EV_ADD for each wanted filter, even if registered already (like
+   EPOLL_CTL_MOD, this makes the kernel check the fd, so a closed fd is
+   found), EV_DELETE for each registered one that is not wanted.
+   EV_RECEIPT gives every change its own result, so one failure does not
+   hide the others. Returns 0, or the errno of the first failed change.
+**/
+int
+FdPollImplKqueue::changeFilters(int fd, FdPollEventMask wanted, ItemInfo& info)
+{
+   static const struct
+   {
+      unsigned char bit;
+      short         filter;
+   } kinds[2] = { { FPEM_Read, EVFILT_READ }, { FPEM_Write, EVFILT_WRITE } };
+
+   struct kevent changes[2];
+   int nchanges = 0;
+   for (int kind = 0; kind < 2; kind++)
+   {
+      if (wanted & kinds[kind].bit)
+      {
+         EV_SET(&changes[nchanges], fd, kinds[kind].filter, EV_ADD|EV_RECEIPT, 0, 0, NULL);
+         nchanges++;
+      }
+      else if (info.mFilters & kinds[kind].bit)
+      {
+         EV_SET(&changes[nchanges], fd, kinds[kind].filter, EV_DELETE|EV_RECEIPT, 0, 0, NULL);
+         nchanges++;
+      }
+   }
+   if (nchanges == 0)
+   {
+      return 0;
+   }
+   struct kevent results[2];
+   const struct timespec noWait = { 0, 0 };
+   int nresults = kevent(mKqueueFd, changes, nchanges, results, nchanges, &noWait);
+   if (nresults < 0)
+   {
+      return errno;     // nothing known about the changes: keep mFilters
+   }
+   int firstError = 0;
+   for (int idx = 0; idx < nresults; idx++)
+   {
+      if (!(results[idx].flags & EV_ERROR))
+      {
+         continue;      // not a receipt
+      }
+      const int err = (int)results[idx].data;
+      const unsigned char bit = (results[idx].filter == EVFILT_READ) ? FPEM_Read : FPEM_Write;
+      bool added = false;
+      for (int change = 0; change < nchanges; change++)
+      {
+         if (changes[change].filter == results[idx].filter)
+         {
+            added = (changes[change].flags & EV_ADD) != 0;
+         }
+      }
+      if (err == 0 && added)
+      {
+         info.mFilters |= bit;
+      }
+      else
+      {
+         // A delete took the knote away. A failed change leaves none:
+         // EBADF/ENOENT say the kernel holds nothing, EINVAL that the add
+         // did not happen.
+         info.mFilters &= ~bit;
+         if (err != 0 && firstError == 0)
+         {
+            firstError = err;
+         }
+      }
+   }
+   return firstError;
+}
+
+FdPollItemHandle
+FdPollImplKqueue::addItem(Socket fd, FdPollEventMask newMask, FdPollItemIf *item,
+                          bool notifyOnFailure)
+{
+   resip_assert(fd>=0);
+   if (mItems.size() <= (unsigned)fd)
+   {
+      unsigned newsz = fd+1;
+      newsz += newsz/3; // plus 30% margin
+      // WATCHOUT: below may trigger re-allocation, invalidating any iters
+      // Currently only iterator is destructor, so should be safe
+      mItems.resize(newsz);
+   }
+   ItemInfo& info = mItems[fd];
+   const bool replacesItem = (info.mItem != NULL);
+   if (replacesItem)
+   {
+      // The previous owner either closed fd without calling delPollItem()
+      // first, or still owns it. Its delPollItem() would now remove this
+      // item instead.
+      ErrLog(<<"kqueue fd="<<fd<<" added while still registered to another item");
+      resip_assert(info.mItem == NULL);
+   }
+   cancelError(info);
+   info.mItem = item;
+   info.mSerial = ++mNextSerial;
+   info.mFlags = notifyOnFailure ? NotifyOnFailure : 0;
+   killCache(fd);  // nothing pending for the old item may reach this one
+   if (replacesItem && info.mFilters != 0)
+   {
+      // kqueue has no EEXIST: deleting the previous item's filters tells
+      // whether they are still live. If they are, the previous item still
+      // owns fd: fail as epoll does. If close() dropped them, take fd over.
+      const int err = changeFilters(fd, 0, info);
+      if (err != ENOENT && err != EBADF)
+      {
+         CritLog(<<"kqueue fd="<<fd<<" is still registered to a live item");
+         abort();
+      }
+   }
+   info.mFilters = 0;
+   const int err = changeFilters(fd, newMask, info);
+   if (err != 0)
+   {
+      if (!notifyOnFailure || replacesItem)
+      {
+         // Preserve fail-fast behavior unless the item opts in to error cleanup.
+         CritLog(<<"kevent(ADD) fd="<<fd<<" failed: " << strError(err));
+         abort();
+      }
+      ErrLog(<<"kevent(ADD) fd="<<fd<<" failed: " << strError(err));
+      changeFilters(fd, 0, info);   // drop a filter that was added; result ignored
+      info.mFilters = 0;
+      info.mFlags |= NotRegistered;
+      queueError(fd);
+   }
+   return IMPL_KQUEUE_FdToHandle(fd);
+}
+
+void
+FdPollImplKqueue::modPollItem(const FdPollItemHandle handle, FdPollEventMask newMask)
+{
+   int fd = IMPL_KQUEUE_HandleToFd(handle);
+   resip_assert(fd>=0 && ((unsigned)fd) < mItems.size());
+   ItemInfo& info = mItems[fd];
+   resip_assert(info.mItem != NULL);
+
+   if (info.mFlags & NotRegistered)
+   {
+      // Already failed; the item gets (or got) its FPEM_Error
+      queueError(fd);
+      return;
+   }
+
+   const int err = changeFilters(fd, newMask, info);
+   if (err != 0)
+   {
+      // Usually EBADF: fd was closed while still registered.
+      // Either way the item no longer gets the events it asked for, so
+      // tell it, rather than leave it waiting.
+      if (!(info.mFlags & NotifyOnFailure))
+      {
+         CritLog(<<"kevent(MOD) fd="<<fd<<" failed: " << strError(err));
+         abort();
+      }
+      ErrLog(<<"kevent(MOD) fd="<<fd<<" failed: " << strError(err));
+      changeFilters(fd, 0, info);   // drop what is left; result ignored
+      info.mFilters = 0;
+      info.mFlags |= NotRegistered;
+      queueError(fd);
+   }
+}
+
+void
+FdPollImplKqueue::delPollItem(FdPollItemHandle handle)
+{
+   int fd = IMPL_KQUEUE_HandleToFd(handle);
+   resip_assert(fd>=0 && ((unsigned)fd) < mItems.size());
+   ItemInfo& info = mItems[fd];
+   resip_assert( info.mItem != NULL );
+   const unsigned char flags = info.mFlags;
+   cancelError(info);
+   info.mItem = NULL;
+   info.mFlags = 0;
+   killCache(fd);
+   if ((flags & NotRegistered) || info.mFilters == 0)
+   {
+      // The expected teardown after a failed registration: there is
+      // no kernel entry to remove.
+      DebugLog(<<"kqueue fd="<<fd<<" removed without a kqueue entry");
+      info.mFilters = 0;
+      return;
+   }
+   const int err = changeFilters(fd, 0, info);
+   info.mFilters = 0;
+   if (err != 0)
+   {
+      // EBADF/ENOENT usually means fd was closed before delPollItem().
+      // The kernel drops the entries of a closed fd even while a dup()
+      // is open, so nothing is left to reach the next item of this fd.
+      if (!(flags & NotifyOnFailure))
+      {
+         CritLog(<<"kevent(DELETE) fd="<<fd<<" failed: " << strError(err));
+         abort();
+      }
+      WarningLog(<<"kevent(DELETE) fd="<<fd<<" failed: " << strError(err));
+   }
+}
+
+void
+FdPollImplKqueue::queueError(int fd)
+{
+   ItemInfo& info = mItems[fd];
+   if (!(info.mFlags & ErrorQueued))
+   {
+      mErrorQueue.push_back(QueuedError(fd, info.mSerial));
+      info.mFlags |= ErrorQueued;
+      ++mErrorsQueued;
+      updateWakeup();
+   }
+}
+
+void
+FdPollImplKqueue::cancelError(ItemInfo& info)
+{
+   // Its entry stays in mErrorQueue; processQueuedErrors() skips it
+   if (info.mFlags & ErrorQueued)
+   {
+      info.mFlags &= ~ErrorQueued;
+      resip_assert(mErrorsQueued > 0);
+      if (--mErrorsQueued == 0)
+      {
+         mErrorQueue.clear();
+      }
+      updateWakeup();
+   }
+}
+
+bool
+FdPollImplKqueue::processQueuedErrors()
+{
+   if (mErrorsQueued == 0)
+   {
+      return false;
+   }
+   bool didsomething = false;
+   // Only the errors queued so far: an item that fails again while handling
+   // its error is reported on the next call, not in a loop here
+   std::vector<QueuedError> errors;
+   errors.swap(mErrorQueue);
+   size_t idx = 0;
+   try
+   {
+      for (; idx < errors.size(); idx++)
+      {
+         const QueuedError& error = errors[idx];
+         ItemInfo& info = mItems[error.mFd];
+         if (info.mSerial != error.mSerial || !(info.mFlags & ErrorQueued))
+         {
+            continue;      // fd was removed or reused since
+         }
+         info.mFlags &= ~ErrorQueued;
+         --mErrorsQueued;
+         processItem(info.mItem, FPEM_Error|FPEM_Read|FPEM_Write);
+         didsomething = true;
+      }
+   }
+   catch (...)
+   {
+      // Keep undelivered errors if the caller catches a callback exception
+      mErrorQueue.insert(mErrorQueue.begin(), errors.begin() + idx + 1, errors.end());
+      updateWakeup();
+      throw;
+   }
+   updateWakeup();
+   return didsomething;
+}
+
+void
+FdPollImplKqueue::updateWakeup()
+{
+   const bool wanted = (mErrorsQueued > 0);
+   if (wanted == mWakeupSignaled)
+   {
+      return;
+   }
+   struct kevent change;
+   if (wanted)
+   {
+      EV_SET(&change, 0, EVFILT_USER, EV_ADD|EV_RECEIPT, NOTE_TRIGGER, 0, NULL);
+   }
+   else
+   {
+      EV_SET(&change, 0, EVFILT_USER, EV_DELETE|EV_RECEIPT, 0, 0, NULL);
+   }
+   struct kevent result;
+   const struct timespec noWait = { 0, 0 };
+   const int nresults = kevent(mKqueueFd, &change, 1, &result, 1, &noWait);
+   if (nresults < 0)
+   {
+      ErrLog(<<"kevent() of the kqueue wakeup event failed: "<<strError(errno));
+      return;
+   }
+   if (nresults > 0 && (result.flags & EV_ERROR) && result.data != 0)
+   {
+      ErrLog(<<"kevent() of the kqueue wakeup event failed: "<<strError((int)result.data));
+      return;
+   }
+   mWakeupSignaled = wanted;
+}
+
+/**
+    The boundary case described at FdPollImplEpoll::killCache() applies:
+    a callback may delete an fd and add a new item for the same fd number
+    while events of the old one are still in the cache. Walk the cache and
+    kill the events of our fd (EVFILT_USER has ident 0 but is not an fd).
+**/
+void
+FdPollImplKqueue::killCache(int fd)
+{
+   int ne;
+   for (ne=mEvCacheCur; ne < mEvCacheLen; ne++)
+   {
+      if ( mEvCache[ne].filter != EVFILT_USER && mEvCache[ne].ident == (uintptr_t)fd )
+      {
+         mEvCache[ne].ident = IMPL_KQUEUE_KilledIdent;
+      }
+   }
+}
+
+bool
+FdPollImplKqueue::waitAndProcess(int ms)
+{
+   resip_assert( mEvCache.size() > 0 );
+
+   return kqueueWait(ms);
+}
+
+void
+FdPollImplKqueue::buildFdSet(FdSet& fdset)
+{
+   int fd = getEPollFd();
+   if (fd != -1)
+   {
+      fdset.setRead(fd);
+   }
+}
+
+bool
+FdPollImplKqueue::processFdSet(FdSet& fdset)
+{
+   // Queued errors keep the kqueue fd readable through the EVFILT_USER event
+   int fd = getEPollFd();
+   if (fd != -1 && fdset.readyToRead(fd))
+   {
+      return kqueueWait(0);
+   }
+   return false;
+}
+
+bool
+FdPollImplKqueue::kqueueWait(int waitMs)
+{
+   bool didsomething = processQueuedErrors();
+   if (didsomething)
+   {
+      waitMs = 0;
+   }
+   struct timespec timeout;
+   struct timespec* pTimeout = NULL;     // wait forever
+   if (waitMs >= 0)
+   {
+      timeout.tv_sec = waitMs / 1000;
+      timeout.tv_nsec = (waitMs % 1000) * 1000000L;
+      pTimeout = &timeout;
+   }
+   // Dispatch one complete batch so the caller can run timers and other work.
+   int nevents = kevent(mKqueueFd, NULL, 0, &mEvCache.front(), (int)mEvCache.size(), pTimeout);
+   if (nevents < 0)
+   {
+      int err = errno;
+      if (err==EINTR)
+      {
+         // signal handler (like alarm) broke loop. generally ok
+         DebugLog(<<"kevent() broken by EINTR");
+         nevents = 0;
+      }
+      else
+      {
+         CritLog(<<"kevent() failed: " << strError(err));
+         abort();
+      }
+   }
+   mEvCacheLen = nevents;     // for killCache()
+   int ne;
+   for (ne=0; ne < nevents; ne++)
+   {
+      const struct kevent& event = mEvCache[ne];
+      if (event.filter == EVFILT_USER || event.ident == IMPL_KQUEUE_KilledIdent)
+      {
+         continue;      // queued errors (handled above), or killed by killCache()
+      }
+      int fd = (int)event.ident;
+      resip_assert(fd>=0 && fd < (int)mItems.size());
+      FdPollItemIf *item = mItems[fd].mItem;
+      if (item == NULL)
+      {
+         /* this can happen if item was deleted after
+          * event was generated in kernel, etc. */
+         continue;
+      }
+      FdPollEventMask usrMask = (event.filter == EVFILT_READ) ? FPEM_Read : FPEM_Write;
+      if (((event.flags & EV_EOF) && event.fflags != 0) || (event.flags & EV_ERROR))
+      {
+         // A peer that sent data and then reset the connection reports the
+         // error at once, but the data is still in the socket buffer and
+         // the owner (Connection) drops the connection on an error without
+         // reading it. poll() and select() deliver Read first, and recv()
+         // returns the data before the failure. Do the same: while data
+         // is waiting and the item reads, deliver Read only. The knote is
+         // level-triggered, so the error comes on a later wait, once the
+         // item has read the data. Both filters' events of this wait are
+         // dropped, so that the other one is not delivered as an error.
+         int unread = 0;
+         if ((mItems[fd].mFilters & FPEM_Read) &&
+             ::ioctl(fd, FIONREAD, &unread) == 0 && unread > 0)
+         {
+            usrMask = FPEM_Read;
+            mEvCacheCur = ne;  // for killCache()
+            killCache(fd);
+            processItem(item, usrMask);
+            item = NULL; // WATCHOUT: item may not exist anymore
+            didsomething = true;
+            continue;
+         }
+         // NOTE: fake read and write if error to encourage
+         // apps to actually do something about it
+         usrMask = FPEM_Error|FPEM_Read|FPEM_Write;
+      }
+      else
+      {
+         // A plain EV_EOF stays a Read (or Write): a hangup can still have
+         // unread data; readers must drain it and close on EOF.
+         // An earlier callback of this batch may have dropped the interest.
+         usrMask &= mItems[fd].mFilters;
+      }
+      if (usrMask == 0)
+      {
+         continue;
+      }
+      mEvCacheCur = ne;  // for killCache()
+      if (usrMask & FPEM_Error)
+      {
+         // The error callback gets Read and Write too: the other filter's
+         // event of this fd in the batch would only repeat it
+         killCache(fd);
+      }
+      processItem(item, usrMask);
+      item = NULL; // WATCHOUT: item may not exist anymore
+      didsomething = true;
+   }
+   mEvCacheLen = 0;
+   mEvCacheCur = 0;
+   return didsomething;
+}
+
+#endif // RESIP_POLL_IMPL_KQUEUE
+
+/*****************************************************************
+ *
  * Factory
  *
  *****************************************************************/
@@ -1235,6 +1877,12 @@ FdPollGrp::create(const char *implName)
    if ( implName==0 || strcmp(implName,"epoll")==0 )
    {
       return new FdPollImplEpoll();
+   }
+#endif
+#ifdef RESIP_POLL_IMPL_KQUEUE
+   if ( implName==0 || strcmp(implName,"kqueue")==0 )
+   {
+      return new FdPollImplKqueue();
    }
 #endif
 #ifdef RESIP_POLL_IMPL_POLL
@@ -1256,19 +1904,18 @@ FdPollGrp::getImplList()
 {
    // .kw. this isn't really scalable approach if we get a lot of impls
    // but it works for now
+   return "event"
 #ifdef RESIP_POLL_IMPL_EPOLL
- #ifdef RESIP_POLL_IMPL_POLL
-   return "event|epoll|fdset|poll";
- #else
-   return "event|epoll|fdset";
- #endif
-#else
- #ifdef RESIP_POLL_IMPL_POLL
-   return "event|fdset|poll";
- #else
-   return "event|fdset";
- #endif
+      "|epoll"
 #endif
+#ifdef RESIP_POLL_IMPL_KQUEUE
+      "|kqueue"
+#endif
+      "|fdset"
+#ifdef RESIP_POLL_IMPL_POLL
+      "|poll"
+#endif
+      ;
 }
 
 /* ====================================================================

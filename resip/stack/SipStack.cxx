@@ -56,7 +56,9 @@ using namespace resip;
 // If PollGrp is not passed in, then EventStackThread isn't being used and the
 // application is most likely implementing a select/process loop to drive the
 // stack.  The poll implementation (WSAPoll on Windows, poll() where there is
-// no epoll) does not support the select/process loop, so use fdset instead.
+// neither epoll nor kqueue) does not support the select/process loop, so use
+// fdset instead.  epoll and kqueue (the default on macOS and iOS) serve a
+// select() loop through their own descriptor (buildFdSet()).
 static FdPollGrp*
 createDefaultPollGrp()
 {

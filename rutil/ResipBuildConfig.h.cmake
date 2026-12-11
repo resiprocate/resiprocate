@@ -88,6 +88,10 @@
 #cmakedefine HAVE_POLL 1
 #endif
 
+#ifndef HAVE_KQUEUE
+#cmakedefine HAVE_KQUEUE 1
+#endif
+
 #ifndef RESIP_BIG_ENDIAN
 #cmakedefine RESIP_BIG_ENDIAN
 #endif

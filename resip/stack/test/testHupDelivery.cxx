@@ -13,7 +13,7 @@
 //     data and the FIN are both queued before the stack polls.
 //  3. The same through EventStackThread, repeated.
 //
-// testFdPollGrp covers the hangup mapping for poll() and epoll on POSIX.
+// testFdPollGrp covers the hangup mapping for poll(), epoll and kqueue on POSIX.
 
 #include <atomic>
 #include <chrono>

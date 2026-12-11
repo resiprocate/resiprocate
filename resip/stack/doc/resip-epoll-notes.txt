@@ -129,3 +129,19 @@ The following can be added at the bottom of each file:
 For above to work, you must have modelines enabled in your ~/.vimrc
    set modeline
 It is disabled by default on many platforms for security reasons.
+
+kqueue (macOS, iOS, BSD)
+------------------------
+Where epoll is missing but kqueue() is present (HAVE_KQUEUE), the "event"
+FdPollGrp is the kqueue group, found before poll and fdset.
+It is level-triggered like poll: FPEM_Edge is ignored (and so is the
+EPOLLET retry in TcpBaseTransport, which is armed only for the epoll group).
+Failures follow the epoll rules: a failed add or modify aborts unless the
+item was added with addPollItemNotifyOnFailure(), which queues a deferred
+FPEM_Error; a failed delete aborts only for items without that opt-in.
+The kqueue fd is readable while events are pending, so getEPollFd() and
+buildFdSet()/processFdSet() serve select() loops as with epoll.
+Read comes before Error while unread data remains: a peer that sends data and
+then resets gets a Read callback first (like poll and select, and unlike epoll,
+which reports the error at once); the error follows on a later wait.
+A kqueue is not inherited by fork() children: create the group after fork.
