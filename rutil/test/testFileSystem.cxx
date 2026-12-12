@@ -59,6 +59,7 @@ static const Data logFile(accentedDir + "test.log");
 static const Data logFileOld(accentedDir + "test.log.old");
 static const Data streamFile(accentedDir + "stream.pem");
 static const Data renamedFile(accentedDir + chinese + ".renamed");
+static const Data keyFile(accentedDir + "key.pem");
 
 // The folder U+00C3 U+00A9, written here as UTF-8. In code page 1252 its name
 // is the two bytes C3 A9, which are also the UTF-8 of U+00E9: a path with
@@ -159,6 +160,16 @@ isDirectory(const Data& name)
 #endif
 }
 
+#ifndef WIN32
+// The permission bits of a file, or 0 if it cannot be read
+static mode_t
+fileMode(const Data& name)
+{
+   struct stat st;
+   return stat(name.c_str(), &st) == 0 ? (st.st_mode & 07777) : 0;
+}
+#endif
+
 static bool
 fileExists(const Data& name)
 {
@@ -184,6 +195,7 @@ removeTestFiles()
    removeFile(logFileOld);
    removeFile(streamFile);
    removeFile(renamedFile);
+   removeFile(keyFile);
    removeFile(ansiFixtureDir + "/a.pem");
    removeFile(ansiFixtureDir + "/b.pem");
    removeFile(ansiFixtureDir + "/c.pem");
@@ -474,6 +486,44 @@ main()
       check("the file is removed from the folder with the ANSI name", !fileExists(ansiFixtureDir + "/c.pem"));
    }
 #endif
+
+   // T13: a file that holds a secret is created readable by its owner alone.
+   // The umask is set to 0 for the checks, so that the mode is the one the
+   // file was created with and not one a strict umask narrowed anyway.
+   {
+#ifndef WIN32
+      const mode_t previousUmask = umask(0);
+#endif
+      FILE* f = FileSystem::fopenOwnerOnly(keyFile);
+      check("FileSystem::fopenOwnerOnly creates the file", f != 0);
+      if (f)
+      {
+         fwrite(content.data(), 1, content.size(), f);
+         fclose(f);
+      }
+      check("the new file has the content written", readsBack(keyFile, content));
+#ifndef WIN32
+      check("the new file is readable and writable by its owner only", fileMode(keyFile) == 0600);
+
+      chmod(keyFile.c_str(), 0644);
+      f = FileSystem::fopenOwnerOnly(keyFile);
+      check("FileSystem::fopenOwnerOnly truncates a file that is already there", f != 0);
+      if (f)
+      {
+         fwrite(content.data(), 1, content.size(), f);
+         fclose(f);
+      }
+      check("a file that was readable by everyone is not any more", fileMode(keyFile) == 0600);
+      check("it still has the content written", readsBack(keyFile, content));
+      umask(previousUmask);
+#endif
+      FILE* missing = FileSystem::fopenOwnerOnly(accentedDir + "none/x.pem");
+      check("FileSystem::fopenOwnerOnly in a missing folder fails", missing == 0);
+      if (missing)
+      {
+         fclose(missing);
+      }
+   }
 
    removeTestFiles();
    cerr << (failures == 0 ? "\nall checks passed\n" : "\nFAILURES\n");

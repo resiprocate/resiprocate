@@ -61,6 +61,23 @@ class FileSystem
       static FILE* fopen(const Data& path, const char* mode);
 
       /**
+         @brief Creates a file for writing like fopen(path, "wb"), with a path
+         that is UTF-8 on Windows, that only its owner can read.
+
+         For a file that holds a secret, such as a private key. On POSIX the
+         file is created with mode 0600 and a file that is already there is
+         reduced to 0600, so neither the process umask nor the mode the file
+         was created with earlier can leave it readable by the group or by
+         everyone. Windows has no mode to set here, where a file's permissions
+         come from the inherited ACL of the folder it is created in, so there
+         this is fopen(path, "wb").
+
+         @param path the file name; UTF-8 on Windows
+         @return the stream, or 0 with errno set
+      */
+      static FILE* fopenOwnerOnly(const Data& path);
+
+      /**
          @brief Opens a file stream like std::ofstream::open, with a path that
          is UTF-8 on Windows, by the rule of fopen().
 

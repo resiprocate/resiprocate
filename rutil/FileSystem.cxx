@@ -87,6 +87,13 @@ FileSystem::fopen(const Data& path, const char* mode)
 }
 
 
+FILE*
+FileSystem::fopenOwnerOnly(const Data& path)
+{
+   return FileSystem::fopen(path, "wb");
+}
+
+
 void
 FileSystem::open(std::ofstream& stream, const Data& path, std::ios_base::openmode mode)
 {
@@ -143,6 +150,33 @@ FILE*
 FileSystem::fopen(const Data& path, const char* mode)
 {
    return ::fopen(path.c_str(), mode);
+}
+
+
+FILE*
+FileSystem::fopenOwnerOnly(const Data& path)
+{
+   const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
+   if (fd == -1)
+   {
+      return 0;
+   }
+   // The mode above only applies to a file that did not exist yet
+   if (::fchmod(fd, S_IRUSR | S_IWUSR) != 0)
+   {
+      const int error = errno;
+      ::close(fd);
+      errno = error;
+      return 0;
+   }
+   FILE* file = ::fdopen(fd, "wb");
+   if (!file)
+   {
+      const int error = errno;
+      ::close(fd);
+      errno = error;
+   }
+   return file;
 }
 
 

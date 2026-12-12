@@ -622,11 +622,16 @@ Security::onWritePEM(const Data& name, PEMType type, const Data& buffer) const
    checkPEMName(name);
    Data filename = mPath + pemTypePrefixes(type) + pemNameToFileName(name) + PEM;
    InfoLog (<< "Writing PEM file " << filename << " for " << name);
-   // FileSystem::fopen takes a UTF-8 path on Windows, like onReadPEM does
-   FILE* file = FileSystem::fopen(filename, "wb");
+   // FileSystem::fopen takes a UTF-8 path on Windows, like onReadPEM does.
+   // A private key is written where nobody but the owner of the process can
+   // read it; a certificate is public and keeps the mode it had.
+   const bool isPrivateKey = (type == DomainPrivateKey || type == UserPrivateKey);
+   FILE* file = isPrivateKey ? FileSystem::fopenOwnerOnly(filename)
+                             : FileSystem::fopen(filename, "wb");
    if (!file)
    {
-      ErrLog (<< "Can't write to " << filename);
+      const int error = errno;
+      ErrLog (<< "Can't write to " << filename << ": " << strError(error));
       throw BaseSecurity::Exception("Failed opening PEM file", __FILE__,__LINE__);
    }
    else
