@@ -1218,6 +1218,18 @@ InviteSession::referCommand(const NameAddr& referTo, InviteSessionHandle session
    mDum.post(new InviteSessionReferExCommand(getSessionHandle(), referTo, sessionToReplace, referSub));
 }
 
+bool
+InviteSession::refreshSession()
+{
+   if (mState != Connected)
+   {
+      InfoLog(<< "refreshSession: not sent, the session is in state " << toData(mState) << ", not Connected");
+      return false;
+   }
+   sessionRefresh();
+   return true;
+}
+
 void
 InviteSession::info(const Contents& contents)
 {

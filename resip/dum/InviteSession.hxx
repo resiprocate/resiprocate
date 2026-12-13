@@ -102,6 +102,18 @@ class InviteSession : public DialogUsage
       /** sends an info request */
       virtual void info(const Contents& contents);
 
+      /** Sends a session refresh now, as a session timer refresh would: an UPDATE without a body if the
+          peer allows UPDATE, else an OPTIONS if the peer allows it (and session timers are not in use by
+          both sides), else a reINVITE with the current session description.  Useful to check that the
+          peer still has the session - eg: when media has stopped arriving.  If the peer no longer has it
+          (a 481, 408, 430 or 410 - including no response at all), the session ends: a BYE is sent and
+          onTerminated is called with InviteSessionHandler::Error.  If the peer answers, nothing changes,
+          other than the session timer being refreshed, if one is in use.
+
+          Only sent when the session is Connected - ie: not while a session modification is in flight.
+          @return true if a refresh was sent */
+      virtual bool refreshSession();
+
       /** sends a message request 
 
           @warning From RFC3428 - The authors recognize that there may be valid reasons to 

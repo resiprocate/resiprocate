@@ -188,7 +188,10 @@ class InviteSessionHandler
       /// called when ACK is received
       virtual void onAckReceived(InviteSessionHandle, const SipMessage& msg);
 
-      /// default behaviour is to send a BYE to end the dialog
+      /// default behaviour is to send a BYE to end the dialog.  An app may keep the session instead (eg: if
+      /// media is arriving, so the peer got the 2xx and only its ACK was lost): the session then stays
+      /// unconfirmed until the ACK arrives, or the peer sends a re-INVITE or UPDATE, which confirms it (no
+      /// onConnectedConfirmed is called in that case).  A BYE from either side ends it as usual.
       virtual void onAckNotReceived(InviteSessionHandle);
 
       /// UAC gets no final response within the stale re-invite timeout (default is 40

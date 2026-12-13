@@ -57,6 +57,10 @@ class ServerInviteSession: public InviteSession
       virtual void end(EndReason reason);
       virtual void end();
 
+      /** See InviteSession::refreshSession.  Also sent for a session whose 2xx was never ACKed, if the app
+          kept it (onAckNotReceived) - the session is treated as connected from then on. */
+      bool refreshSession() override;
+
       /** Rejects an offer at the SIP level. So this can send a 488 to a
           reINVITE or UPDATE */
       virtual void reject(int statusCode, WarningCategory *warning = 0);
