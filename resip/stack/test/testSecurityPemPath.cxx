@@ -23,6 +23,8 @@
 
 #ifdef WIN32
 #include <direct.h>
+#include <share.h>
+#include <windows.h>
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -68,6 +70,124 @@ fileExists(const Data& name)
    return f.is_open();
 }
 
+// A folder named with UTF-8 bytes (accented Latin letters), which Windows reads
+// as UTF-8 and not in the ANSI code page.  The fixtures are made and checked
+// with the test's own calls, not with the code under test.
+static const Data utf8Dir(Data("testSecurityPemPath.certs/") + "\xc3\xa0" "cc\xc3\xa8" "ntat\xc3\xa9" + "/");
+
+#ifdef WIN32
+static std::wstring
+utf8Wide(const Data& utf8)
+{
+   std::wstring w;
+   const int len = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), 0, 0);
+   if (len > 0)
+   {
+      w.resize((size_t)len);
+      MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), &w[0], len);
+   }
+   return w;
+}
+#endif
+
+static void
+makeDirU(const Data& dir)
+{
+#ifdef WIN32
+   CreateDirectoryW(utf8Wide(dir).c_str(), 0);
+#else
+   mkdir(dir.c_str(), 0700);
+#endif
+}
+
+static void
+removeDirU(const Data& dir)
+{
+#ifdef WIN32
+   RemoveDirectoryW(utf8Wide(dir).c_str());
+#else
+   rmdir(dir.c_str());
+#endif
+}
+
+static void
+removeFileU(const Data& name)
+{
+#ifdef WIN32
+   DeleteFileW(utf8Wide(name).c_str());
+#else
+   remove(name.c_str());
+#endif
+}
+
+static FILE*
+openU(const Data& name, const char* mode)
+{
+#ifdef WIN32
+   std::wstring m;
+   for (const char* c = mode; *c; ++c)
+   {
+      m += (wchar_t)*c;
+   }
+   return _wfsopen(utf8Wide(name).c_str(), m.c_str(), _SH_DENYNO);
+#else
+   return fopen(name.c_str(), mode);
+#endif
+}
+
+static bool
+fileExistsU(const Data& name)
+{
+   FILE* f = openU(name, "rb");
+   if (f)
+   {
+      fclose(f);
+   }
+   return f != 0;
+}
+
+// Copies a file; false if it can't be read or written
+static bool
+copyFileU(const Data& from, const Data& to)
+{
+   FILE* in = openU(from, "rb");
+   if (!in)
+   {
+      return false;
+   }
+   Data bytes;
+   char chunk[1024];
+   size_t n;
+   while ((n = fread(chunk, 1, sizeof(chunk), in)) > 0)
+   {
+      bytes.append(chunk, (Data::size_type)n);
+   }
+   fclose(in);
+   FILE* out = openU(to, "wb");
+   if (!out)
+   {
+      return false;
+   }
+   const bool ok = fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size();
+   return fclose(out) == 0 && ok;
+}
+
+// Shows what is in the root store, which has no public accessor
+class RootCountSecurity : public Security
+{
+   public:
+      RootCountSecurity(const Data& path) : Security(path, BaseSecurity::StrongestSuite) {}
+      int rootCount() const
+      {
+         return sk_X509_OBJECT_num(X509_STORE_get0_objects(mRootSslCerts));
+      }
+};
+
+static const Data utf8Aor("carol@example.org");
+static const Data utf8CertFile(utf8Dir + "user_cert_" + utf8Aor + ".pem");
+static const Data utf8KeyFile(utf8Dir + "user_key_" + utf8Aor + ".pem");
+static const Data utf8RootFile(utf8Dir + "ca_root.pem");
+
 static const Data base("testSecurityPemPath.certs/");
 static const Data certs(base + "certs/");
 static const Data outsideAor("outside@example.org");
@@ -81,6 +201,10 @@ static const Data namesDir(base + "names/");
 static void
 removeTestFiles()
 {
+   removeFileU(utf8CertFile);
+   removeFileU(utf8KeyFile);
+   removeFileU(utf8RootFile);
+   removeDirU(utf8Dir);
    try
    {
       FileSystem::Directory dir(namesDir);
@@ -203,6 +327,36 @@ main(int, char**)
       check("':' is written as %3A on Windows",
             fileExists(namesDir + "user_cert_alice@example.org%3A5070.pem"));
 #endif
+   }
+
+   // A folder whose name is UTF-8 that is not in the ANSI code page of a
+   // Western Windows.  What Security writes there is what it reads back.
+   makeDirU(base);
+   makeDirU(utf8Dir);
+   {
+      Security writer(utf8Dir, BaseSecurity::StrongestSuite);
+      writer.generateUserCert(utf8Aor, 1, 1024);
+   }
+   check("certificate is written under a UTF-8 folder name", fileExistsU(utf8CertFile));
+   check("private key is written under a UTF-8 folder name", fileExistsU(utf8KeyFile));
+   {
+      Security reader(utf8Dir, BaseSecurity::StrongestSuite);
+      check("certificate is read back from a UTF-8 folder name", reader.hasUserCert(utf8Aor));
+      check("private key is read back from a UTF-8 folder name", reader.hasUserPrivateKey(utf8Aor));
+      Security preloaded(utf8Dir, BaseSecurity::StrongestSuite);
+      preloaded.preload();
+      check("certificate is preloaded from a UTF-8 folder name", preloaded.getUserCert(utf8Aor) != nullptr);
+   }
+   // A self-signed certificate is its own root: copy the one written in the
+   // ASCII folder at the start, so that this fixture doesn't depend on the
+   // code under test, to a file without the prefix preload() recognises
+   check("fixture: root certificate file", copyFileU(outsideFile, utf8RootFile));
+   {
+      RootCountSecurity roots(utf8Dir);
+      const int before = roots.rootCount();
+      roots.addCAFile(utf8RootFile);
+      roots.preload();
+      check("addCAFile with a UTF-8 path loads the root certificate", roots.rootCount() == before + 1);
    }
 
    removeTestFiles();
