@@ -50,7 +50,7 @@ add_custom_command ( TARGET repro POST_BUILD
 
 install(TARGETS repro DESTINATION ${CMAKE_INSTALL_SBINDIR})
 if(WIN32)
-  if(WITH_SSL)
+  if(WITH_SSL AND TARGET OPENSSL)
      add_custom_command ( TARGET repro POST_BUILD
        COMMAND ${CMAKE_COMMAND} -E copy_if_different
        $<TARGET_FILE:OPENSSL> $<TARGET_FILE_DIR:repro>

@@ -91,3 +91,77 @@ jobs:
             ${{ github.workspace }}/tfm/tfdum/resiprocate.log
             ${{ github.workspace }}/tfm/tfdum/resiprocate.log.old
           if-no-files-found: ignore
+
+  # MinGW-w64 GCC from MSYS2 (UCRT64), with the OpenSSL and c-ares packages of
+  # MSYS2 instead of NuGet.  Built once with the bundled ares and once with the
+  # system c-ares.  repro and reTurn are left out (MSYS2 has no Berkeley DB),
+  # and so are TFM and the media libraries.
+  mingw:
+    name: Build with MinGW-w64 GCC (${{ matrix.ares }} ares)
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ares: bundled
+            with-c-ares: OFF
+          - ares: system
+            with-c-ares: ON
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install MSYS2 and dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-c-ares
+
+      - name: "Configure"
+        run: >
+          cmake
+          -S .
+          -B _build
+          -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DUSE_NUGET=OFF
+          -DUSE_CONTRIB=OFF
+          -DWITH_C_ARES=${{ matrix.with-c-ares }}
+          -DUSE_POPT=OFF
+          -DUSE_MAXMIND_GEOIP=OFF
+          -DBUILD_REPRO=OFF
+          -DBUILD_RETURN=OFF
+          -DBUILD_REFLOW=OFF
+          -DBUILD_MEDIA=OFF
+          -DBUILD_REND=OFF
+          -DBUILD_TFM=OFF
+          -DBUILD_RECON=OFF
+          -DBUILD_QPID_PROTON=OFF
+          -DBUILD_DSO_PLUGINS=OFF
+          -DREGENERATE_MEDIA_SAMPLES=OFF
+
+      - name: "Build"
+        run: cmake --build _build --parallel
+
+      # testTlsSecurity is left out: its checks that no DHE suite is negotiated
+      # without DH parameters fail with OpenSSL 4, which MSYS2 ships, since
+      # OpenSSL 4.0 negotiates the RFC 7919 FFDHE groups in TLS 1.2 without
+      # them.  The same checks fail on any platform built with OpenSSL 4.
+      - name: "Test Debug"
+        run: >
+          ctest
+          --test-dir _build
+          --output-on-failure
+          --timeout 600
+          --repeat until-pass:2
+          --exclude-regex "^testTlsSecurity$"

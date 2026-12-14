@@ -545,7 +545,7 @@ static int init_by_defaults_windows_nameservers_getadaptersaddresses(ares_channe
       return ARES_ENOTIMP;
    }
 
-   (void*)GetAdaptersAddressesProc = GetProcAddress(hLib, TEXT("GetAdaptersAddresses"));
+   GetAdaptersAddressesProc = (DWORD (WINAPI *)(ULONG, DWORD, VOID *, IP_ADAPTER_ADDRESSES *, ULONG *))GetProcAddress(hLib, TEXT("GetAdaptersAddresses"));
    if(!GetAdaptersAddressesProc)
    {
       rc = ARES_ENOTIMP;
@@ -741,7 +741,7 @@ static int init_by_defaults_windows_nameservers_getnetworkparams(ares_channel ch
       return ARES_ENOTIMP;
    }
 
-   (void*)GetNetworkParamsProc = GetProcAddress(hLib, TEXT("GetNetworkParams"));
+   GetNetworkParamsProc = (DWORD (WINAPI *)(FIXED_INFO*, DWORD*))GetProcAddress(hLib, TEXT("GetNetworkParams"));
    if(!GetNetworkParamsProc)
    {
       FreeLibrary(hLib);
