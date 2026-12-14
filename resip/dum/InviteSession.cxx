@@ -3120,7 +3120,9 @@ bool
 InviteSession::handleSessionModificationRejected(const SipMessage& response)
 {
    // Called when the peer rejects a reINVITE, UPDATE or session refresh OPTIONS that we sent - other than the
-   // responses that end the session (408, 481, 430, 410) or that are retried elsewhere (422, 491).  RFC 4028
+   // responses that end the session (408, 481, and a 430 or 410 from the wire) or that are retried elsewhere
+   // (422, 491).  This includes responses our own stack generated (a 503 or 430 when the request couldn't be
+   // sent).  RFC 4028
    // section 10:  only a 2xx response to a session refresh extends the session, and for other responses the
    // UAC SHOULD follow the rules specific to that response code and retry if possible.
    // Returns true only if the session refresh was resent (we are now in a new Sent* state), in which case the
@@ -3152,7 +3154,8 @@ InviteSession::handleSessionModificationRejected(const SipMessage& response)
    // A rejection from a far end that still holds the dialog is proof the session is alive - see
    // Profile::setSessionRefreshKeepAliveRejectionCodes.  Only the refresher runs this - if the peer is the
    // refresher it is the peer's refresh, not ours, that keeps the session going.
-   if (mSessionRefresher && isFarEndAliveRejection(code))
+   // A response our own stack generated (the request couldn't be sent) is never proof of that.
+   if (mSessionRefresher && response.isFromWire() && isFarEndAliveRejection(code))
    {
       InfoLog(<< "Far end rejected our " << getMethodName(method) << " with " << code
               << " - the far end is still present, so restarting the session timer");
@@ -3609,10 +3612,16 @@ InviteSession::toEvent(const SipMessage& msg, const Contents* offerAnswer)
    bool reliable = isReliable(msg);
    bool sentOffer = mProposedLocalOfferAnswer.get();
 
-   // 481 and 408 end the dialog (RFC 3261 section 12.2.1.2).  430 (Flow Failed - 410 for pre-RFC 5626
+   // 481 and 408 end the dialog (RFC 3261 section 12.2.1.2).  A 430 (Flow Failed - 410 for pre-RFC 5626
    // outbound) means the connection the dialog's route set is pinned to is gone, so no further request
    // on this dialog can be delivered either.
-   if (code == 481 || code == 408 || code == 430 || code == 410)
+   // Only one that came from the wire, though:  one our own stack generated means our outbound flow failed
+   // (the request was waiting on it when its connection closed, or it was sent with onlyUseExistingConnection
+   // and that connection is gone).  The request never left this host, so it says nothing about the peer or
+   // the dialog - RFC 3261 section 8.1.3.1 treats a fatal transport error as a 503, which does not end it.
+   // The application is told the request failed (and onFlowTerminated told it the flow failed); a session
+   // that really can't be reached any more still ends when its session timer expires.
+   if (code == 481 || code == 408 || ((code == 430 || code == 410) && msg.isFromWire()))
    {
       return OnGeneralFailure;
    }

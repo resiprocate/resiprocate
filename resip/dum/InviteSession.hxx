@@ -106,7 +106,7 @@ class InviteSession : public DialogUsage
           peer allows UPDATE, else an OPTIONS if the peer allows it (and session timers are not in use by
           both sides), else a reINVITE with the current session description.  Useful to check that the
           peer still has the session - eg: when media has stopped arriving.  If the peer no longer has it
-          (a 481, 408, 430 or 410 - including no response at all), the session ends: a BYE is sent and
+          (a 481 or 408 - including no response at all - or a 430 or 410 from a proxy), the session ends: a BYE is sent and
           onTerminated is called with InviteSessionHandler::Error.  If the peer answers, nothing changes,
           other than the session timer being refreshed, if one is in use.
 
@@ -275,7 +275,7 @@ class InviteSession : public DialogUsage
       typedef enum
       {
          OnRedirect, // 3xx
-         OnGeneralFailure, // 481, 408, 430 or 410
+         OnGeneralFailure, // 481, 408, or a 430 or 410 from the wire (not one our own stack generated)
          OnInvite, // UAS
          OnInviteOffer,// UAS
          OnInviteReliableOffer, // UAS

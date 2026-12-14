@@ -121,7 +121,8 @@ class Profile
       /// a code that a proxy can send for a far end that has gone away keeps such a session up
       /// forever, since every rejected refresh restarts the timer.
       /// Codes that never reach this check are ignored (a warning is logged):  codes outside 300-699,
-      /// 408, 481, 430 and 410 (these end the session) and 422 (the refresh is retried with a larger
+      /// 408, 481, 430 and 410 (these end the session - a 430 or 410 from our own stack, when our flow
+      /// failed, doesn't, but says nothing about the far end) and 422 (the refresh is retried with a larger
       /// Session-Expires).  Note:  a 405 or 501 to an UPDATE always makes DUM send later session
       /// refreshes as reINVITEs (or OPTIONS) instead, whether or not it is in this set.
       /// Keeping the session alive on a rejection deviates from RFC 4028 section 10, which says that

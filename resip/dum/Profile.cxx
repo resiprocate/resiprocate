@@ -354,7 +354,7 @@ Profile::setSessionRefreshKeepAliveRejectionCodes(const std::set<int>& codes)
    for (int code : codes)
    {
       if (code < 300 || code > 699 ||
-          code == 408 || code == 481 || code == 430 || code == 410 ||  // these end the session
+          code == 408 || code == 481 || code == 430 || code == 410 ||  // these end the session (or are local)
           code == 422)                                                 // the refresh is retried
       {
          WarningLog(<< "setSessionRefreshKeepAliveRejectionCodes: ignoring " << code
