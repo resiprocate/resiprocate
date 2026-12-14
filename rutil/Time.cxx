@@ -135,7 +135,7 @@ uint64_t ResipClock::WinMonoClock::GTCInterlocked::GTC64(void)
 #endif //#if (_MSC_VER >= 1400) //no atomic intrinsics on Visual Studio 2003 and below
 }
 
-volatile uint64_t ResipClock::WinMonoClock::GTCInterlocked::mBaseTime = 0;
+alignas(128) volatile uint64_t ResipClock::WinMonoClock::GTCInterlocked::mBaseTime = 0;
 
 uint64_t
 ResipClock::WinMonoClock::GTCLock::GTC64(void)
