@@ -162,7 +162,13 @@ UdpTransport::processPollEvent(FdPollEventMask mask)
    ++mPollEventCnt;
    if ( mask & FPEM_Error )
    {
-      resip_assert(0);
+      // The socket has an error pending: an ICMP error, or a socket the OS
+      // has shut down (iOS does this to the sockets of a suspended app, and
+      // the kqueue group reports it as an error). Reading SO_ERROR clears a
+      // transient error; the error mask also carries Read and Write, so the
+      // reads and writes below run and report anything that remains.
+      const int err = getSocketError(mFd);
+      InfoLog(<< "Error on UDP socket " << mFd << " " << mTuple << ": " << err << " " << errorToString(err));
    }
    if ( mask & FPEM_Write )
    {
