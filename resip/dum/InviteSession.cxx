@@ -1446,8 +1446,7 @@ InviteSession::dispatch(const DumTimeout& timeout)
             mCurrentRetransmit200 = 0; // stop the 200 retransmit timer
 
             // If we are waiting for an Ack and it times out, then end with a BYE
-            if (mState == UAS_WaitingToHangup ||
-               mState == WaitingToHangup)
+            if (mState == UAS_WaitingToHangup || mState == WaitingToHangup)
             {
                const auto msg = sendBye();
                transition(Terminated);
@@ -1461,8 +1460,7 @@ InviteSession::dispatch(const DumTimeout& timeout)
                //!dcm! -- should this be onIllegalNegotiation?
                mDum.mInviteSessionHandler->onOfferRejected(getSessionHandle(), 0);
             }
-            else if (mState == WaitingToOffer ||
-               mState == UAS_WaitingToOffer)
+            else if (mState == WaitingToOffer || mState == UAS_WaitingToOffer)
             {
                resip_assert(mProposedLocalOfferAnswer.get());
                mDum.mInviteSessionHandler->onAckNotReceived(getSessionHandle());
@@ -1471,13 +1469,27 @@ InviteSession::dispatch(const DumTimeout& timeout)
                   provideProposedOffer();
                }
             }
-            else if (mState == WaitingToRequestOffer ||
-               mState == UAS_WaitingToRequestOffer)
+            else if (mState == WaitingToRequestOffer || mState == UAS_WaitingToRequestOffer)
             {
                mDum.mInviteSessionHandler->onAckNotReceived(getSessionHandle());
                if (!isTerminated())
                {
                   requestOffer();
+               }
+            }
+            else if (mState == UAS_Accepted)
+            {
+               mDum.mInviteSessionHandler->onAckNotReceived(getSessionHandle());
+               if (!isTerminated())
+               {
+                  // The app kept the session rather than ending it (eg: media is arriving, so the peer got our 2xx
+                  // and only its ACK was lost - a proxy on the path restarted, say).  Treat it as connected, as the
+                  // WaitingToOffer states above carry on with their offer: otherwise it would wait for good for the
+                  // ACK - every re-INVITE and UPDATE from the peer would get a 491, and an offer the app made later
+                  // would be queued for the ACK.  Not done in UAS_AcceptedWaitingAnswer (below): our 2xx had the
+                  // offer and the lost ACK the answer, so there is no session description to be connected with.
+                  InfoLog(<< "the ACK timed out and the app kept the session - treating it as connected");
+                  transition(Connected);
                }
             }
             else

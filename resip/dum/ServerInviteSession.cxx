@@ -507,20 +507,6 @@ ServerInviteSession::provideAnswer(const Contents& answer)
    }
 }
 
-bool
-ServerInviteSession::refreshSession()
-{
-   if (mState == UAS_Accepted && mCurrentRetransmit200 == 0)
-   {
-      // The ACK timed out (onAckNotReceived) and the app kept the session rather than ending it - so the app
-      // believes the peer has it (eg: media is arriving), and a refresh is how it checks.  Treat the session
-      // as connected, as a re-INVITE or UPDATE from the peer would (see dispatchAccepted).
-      InfoLog(<< "refreshSession: the ACK timed out - treating the session as connected");
-      transition(Connected);
-   }
-   return InviteSession::refreshSession();
-}
-
 void
 ServerInviteSession::end()
 {
@@ -1119,17 +1105,6 @@ ServerInviteSession::dispatchAccepted(const SipMessage& msg)
       case OnUpdate:
       case OnUpdateOffer:
       {
-         if (mCurrentRetransmit200 == 0)
-         {
-            // The ACK timed out (onAckNotReceived) and the app kept the session rather than ending it.  The
-            // peer can only send a request in this dialog if it got our 2xx, so its ACK was lost (eg: a proxy
-            // on the path restarted).  Treat the session as connected and handle the request as we would
-            // there - otherwise every re-INVITE and UPDATE would get a 491 for the rest of the session.
-            InfoLog(<< "dispatchAccepted: " << msg.brief() << " after the ACK timed out - the peer got our 2xx, treating the session as connected");
-            transition(Connected);
-            InviteSession::dispatch(msg);
-            break;
-         }
          auto response = std::make_shared<SipMessage>();
          mDialog.makeResponse(*response, msg, 491);
          send(response);
