@@ -14,7 +14,7 @@
 #include <iostream>
 #include <cstdio>
 
-#ifdef _MSC_VER
+#ifdef _WIN32
 #include <io.h>
 #include <conio.h>
 #else
