@@ -1075,6 +1075,21 @@ check_symbol_exists(SOCK_CLOEXEC "sys/socket.h" HAVE_SOCK_CLOEXEC)
 # WSAPoll instead, see rutil/FdPoll.hxx)
 check_symbol_exists(poll "poll.h" HAVE_POLL)
 
+# kqueue(), used by FdPollGrp where epoll is not available (macOS, iOS, BSD);
+# EVFILT_USER and NOTE_TRIGGER are needed for the wakeup of select() loops,
+# EV_RECEIPT for the per-change results
+include(CheckCSourceCompiles)
+check_c_source_compiles("
+   #include <sys/types.h>
+   #include <sys/event.h>
+   #include <sys/time.h>
+   int main() {
+      struct kevent ev;
+      EV_SET(&ev, 0, EVFILT_USER, EV_ADD|EV_RECEIPT, NOTE_TRIGGER, 0, 0);
+      int kq = kqueue();
+      return kevent(kq, &ev, 1, &ev, 1, 0);
+   }" HAVE_KQUEUE)
+
 # HAVE_LIBDL from autotools obsolete,
 # now we use CMAKE_DL_LIBS to include the library
 # when necessary

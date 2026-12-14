@@ -92,6 +92,8 @@ using namespace std;
 
     epoll       Like "event", but specifically uses the epoll implmentation.
 
+    kqueue      Like "event", but specifically uses the kqueue implementation.
+
     fdset       Like "event", but specifically uses the FdSet/select
                 implmentation.
 
@@ -225,6 +227,7 @@ SipStackAndThread::SipStackAndThread(const char *tType,
    }
    else if ( strcmp(tType,"event")==0
           || strcmp(tType,"epoll")==0
+          || strcmp(tType,"kqueue")==0
           || strcmp(tType,"fdset")==0
           || strcmp(tType,"poll")==0 )
    {
