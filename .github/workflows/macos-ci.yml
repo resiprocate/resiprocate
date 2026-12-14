@@ -50,6 +50,13 @@ jobs:
       - name: Build
         run: cmake --build ${{ github.workspace }}/_build --parallel
 
+      # testDnsPollGrp fails over from a name server on 127.0.0.1 to one on
+      # 127.0.0.2.  Linux answers on all of 127/8, macOS only on the addresses
+      # lo0 has, so without the alias the query to 127.0.0.2 waits out the
+      # resolver timeout instead of being refused.
+      - name: Add 127.0.0.2 to the loopback interface
+        run: sudo ifconfig lo0 alias 127.0.0.2 up
+
       # A failing test is run once more before failing the job, as on the
       # other jobs, since CI runners occasionally stall for seconds.
       - name: Test
