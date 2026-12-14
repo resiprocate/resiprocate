@@ -645,6 +645,19 @@ AresDns::internalInit(const std::vector<GenericIPAddress>& additionalNameservers
       opt.servers = 0;
    }
 #elif defined(USE_CARES)
+#if defined(WIN32)
+   {
+      // On Windows c-ares refuses to create a channel (ARES_ENOTINITIALIZED)
+      // until the library has been initialized. It counts the calls and the
+      // initialization is only released at process exit, so do it once.
+      static const int caresLibraryInitStatus = ares_library_init(ARES_LIB_INIT_ALL);
+      if (caresLibraryInitStatus != ARES_SUCCESS)
+      {
+         ErrLog (<< "Failed to initialize c-ares library (status=" << caresLibraryInitStatus << ")");
+         return caresLibraryInitStatus;
+      }
+   }
+#endif
    status = ares_init_options(channel, &opt, optmask);
    if (status == ARES_SUCCESS && !additionalNameservers.empty())
    {
