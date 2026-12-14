@@ -430,13 +430,14 @@ class FdPollItemPollInfo
 {
    public:
       FdPollItemPollInfo()
-         : mSocketFd(INVALID_SOCKET), mItemObj(0), mFdPollCacheIndex(-1)
+         : mSocketFd(INVALID_SOCKET), mItemObj(0), mFdPollCacheIndex(-1), mSerial(0)
       {
       }
 
       Socket mSocketFd; // socket
       FdPollItemIf* mItemObj; // callback object
       unsigned int mFdPollCacheIndex;
+      unsigned int mSerial; // identifies this registration of the fd
 };
 
 class FdPollImplPoll : public FdPollGrp
@@ -470,6 +471,16 @@ class FdPollImplPoll : public FdPollGrp
        */
       std::vector<pollfd> mPollFdCache;  // This list is adjustable while we are waiting/processing
       std::vector<pollfd> mPollFds;
+      /*
+       * The registration serial of each entry, in step with mPollFdCache and
+       * mPollFds. An event is delivered only if the fd's current registration
+       * has the serial of the entry that polled it: a callback may delete an
+       * item and add a new one for the same fd before that fd's entry is
+       * reached, and the new item must not get the old item's events.
+       */
+      std::vector<unsigned int> mSerialCache;
+      std::vector<unsigned int> mSerials;
+      unsigned int mNextSerial;
       RecursiveMutex mMutex;
 };
 
@@ -479,11 +490,14 @@ class FdPollImplPoll : public FdPollGrp
 
 };      // namespace
 
-FdPollImplPoll::FdPollImplPoll() 
+FdPollImplPoll::FdPollImplPoll() :
+   mNextSerial(0)
 {
    int sz = 200;
    mPollFdCache.reserve(sz);
    mPollFds.reserve(sz);
+   mSerialCache.reserve(sz);
+   mSerials.reserve(sz);
 }
 
 FdPollImplPoll::~FdPollImplPoll()
@@ -530,11 +544,14 @@ FdPollImplPoll::addPollItem(Socket fd, FdPollEventMask newMask, FdPollItemIf *it
    info.mSocketFd = fd;
    info.mItemObj = item;
    info.mFdPollCacheIndex = (unsigned int)mPollFdCache.size();
+   info.mSerial = ++mNextSerial;
 
    pollfd pollFD;
    pollFD.fd = fd;
    pollFD.events = (short)CvtUsrToPollMask(newMask);
+   pollFD.revents = 0;
    mPollFdCache.push_back(pollFD);
+   mSerialCache.push_back(info.mSerial);
 
    return IMPL_POLL_FdToHandle(fd);
 }
@@ -586,9 +603,11 @@ FdPollImplPoll::delPollItem(FdPollItemHandle handle)
 
          // Adjust Cache - reassign index being deleted to last index
          mPollFdCache[info.mFdPollCacheIndex] = mPollFdCache[mPollFdCache.size() - 1];
+         mSerialCache[info.mFdPollCacheIndex] = mSerialCache[lastCacheIndex];
       }
       // Remove last cache item - no longer used - was last item, or re-assigned above
       mPollFdCache.pop_back();
+      mSerialCache.pop_back();
 
       // Remove from Map
       mItems.erase(it);
@@ -603,6 +622,7 @@ FdPollImplPoll::waitAndProcess(int ms)
    { // Scope for Lock
       RecursiveLock lock(mMutex);
       mPollFds = mPollFdCache;
+      mSerials = mSerialCache;
       //InfoLog(<<"FdPollImplPoll::waitAndProcess() ms=" << ms << ", numFds " << mPollFds.size());
    }
 
@@ -648,7 +668,9 @@ FdPollImplPoll::waitAndProcess(int ms)
 
             numReadyFDs--;
             FdPollItemPollInfoMap::iterator it = mItems.find(pollFDArray[index].fd);
-            if(it != mItems.end())
+            // Skip an fd whose item was deleted, or deleted and replaced,
+            // by an earlier callback of this wait
+            if(it != mItems.end() && it->second.mSerial == mSerials[index])
             {
                FdPollItemIf* pdPollItem = it->second.mItemObj;
                processItem(pdPollItem, CvtPollToUsrMask(revents));
