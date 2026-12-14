@@ -99,7 +99,7 @@ target_include_directories(reTurnServer PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(reTurnServer reTurnServerLib)
 set_target_properties(reTurnServer PROPERTIES FOLDER reTurn)
 
-if(WIN32 AND WITH_SSL)
+if(WIN32 AND WITH_SSL AND TARGET OPENSSL)
   add_custom_command ( TARGET reTurnServer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
     $<TARGET_FILE:OPENSSL> $<TARGET_FILE_DIR:reTurnServer>
