@@ -11,10 +11,12 @@
 #  include <stdint.h>
 #  include <sys/epoll.h>
 #  include <sys/eventfd.h>
+#  include <sys/ioctl.h>
 #  include <unistd.h>
 #endif
 #if defined(RESIP_POLL_IMPL_POLL) && !defined(WIN32)
 #  include <poll.h>
+#  include <sys/ioctl.h>
 #endif
 #ifdef RESIP_POLL_IMPL_KQUEUE
 #  include <stdint.h>
@@ -27,6 +29,27 @@
 
 using namespace resip;
 #define RESIPROCATE_SUBSYSTEM Subsystem::SIP
+
+#if defined(RESIP_POLL_IMPL_EPOLL) || defined(RESIP_POLL_IMPL_POLL) || defined(RESIP_POLL_IMPL_KQUEUE)
+// True if fd has received data that nobody has read yet.
+// A peer that sends data and then resets the connection (RST) makes the
+// kernel report the error at once, but the data is still in the socket
+// buffer, and recv() returns it before the failure. The groups use this
+// to deliver Read before the error: the owner (Connection) drops the
+// connection on an error without reading it, and the data would be lost
+// (a TLS alert, a final SIP response).
+static bool
+hasUnreadData(Socket fd)
+{
+#ifdef WIN32
+   u_long unread = 0;
+   return ::ioctlsocket(fd, FIONREAD, &unread) == 0 && unread > 0;
+#else
+   int unread = 0;
+   return ::ioctl(fd, FIONREAD, &unread) == 0 && unread > 0;
+#endif
+}
+#endif
 
 /*****************************************************************
  *
@@ -673,7 +696,20 @@ FdPollImplPoll::waitAndProcess(int ms)
             if(it != mItems.end() && it->second.mSerial == mSerials[index])
             {
                FdPollItemIf* pdPollItem = it->second.mItemObj;
-               processItem(pdPollItem, CvtPollToUsrMask(revents));
+               unsigned short usrMask = CvtPollToUsrMask(revents);
+               // A peer that sent data and then reset the connection gets
+               // POLLERR together with POLLIN at once, with the data still
+               // unread, and the owner drops the connection on an error
+               // without reading it. Deliver Read only while data is
+               // waiting and the item reads (as the kqueue group does);
+               // poll() is level-triggered, so the error comes on a later
+               // wait, once the item has read the data.
+               if ((revents & POLLERR) && (pollFDArray[index].events & POLLIN) &&
+                   hasUnreadData(pollFDArray[index].fd))
+               {
+                  usrMask = FPEM_Read;
+               }
+               processItem(pdPollItem, usrMask);
                didsomething = true;
             }
          }
@@ -1240,7 +1276,19 @@ FdPollImplEpoll::epollWait(int waitMs)
          continue;
       }
       mEvCacheCur = ne;  // for killCache()
-      processItem(item, CvtSysToUsrMask(sysEvtMask));
+      unsigned short usrMask = CvtSysToUsrMask(sysEvtMask);
+      // A peer that sent data and then reset the connection gets EPOLLERR
+      // together with EPOLLIN at once, with the data still unread, and the
+      // owner drops the connection on an error without reading it. EPOLLIN
+      // is only reported to an item that registered Read. Deliver Read
+      // only while data is waiting (as the kqueue group does); the
+      // registration is level-triggered, so the error comes on a later
+      // wait, once the item has read the data.
+      if ((sysEvtMask & EPOLLERR) && (sysEvtMask & EPOLLIN) && hasUnreadData(fd))
+      {
+         usrMask = FPEM_Read;
+      }
+      processItem(item, usrMask);
       item = NULL; // WATCHOUT: item may not exist anymore
       didsomething = true;
    }
@@ -1925,9 +1973,8 @@ FdPollImplKqueue::kqueueWait(int waitMs)
          // level-triggered, so the error comes on a later wait, once the
          // item has read the data. Both filters' events of this wait are
          // dropped, so that the other one is not delivered as an error.
-         int unread = 0;
          if ((mItems[fd].mFilters & FPEM_Read) &&
-             ::ioctl(fd, FIONREAD, &unread) == 0 && unread > 0)
+             hasUnreadData(fd))
          {
             usrMask = FPEM_Read;
             mEvCacheCur = ne;  // for killCache()
