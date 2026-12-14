@@ -1054,6 +1054,150 @@ servesSelectLoop(const string& impl)
    ::close(fd);
 }
 
+// Waits until the item has been given {mask}, for at most two seconds
+static bool
+waitsForEvent(FdPollGrp& group, RecordingItem& item, FdPollEventMask mask)
+{
+   for (int attempt = 0; attempt < 20 && (item.mMask & mask) == 0; attempt++)
+   {
+      group.waitAndProcess(100);
+   }
+   return (item.mMask & mask) != 0;
+}
+
+// A fork() child that goes on using a group of its parent. The kqueue group
+// re-creates its kqueue (not inherited) and must not close the descriptor
+// number, which the child may use for something else; poll and fdset keep no
+// kernel state. Not epoll: its instance is shared with the parent, so the
+// child's changes would act on the parent's registrations.
+static void
+worksInForkedChild(const string& impl)
+{
+   const string what = impl + ": a group keeps working in a fork() child";
+   const bool isKqueue = (impl == "kqueue");
+   int pairA[2];
+   if (::socketpair(AF_UNIX, SOCK_DGRAM, 0, pairA) < 0)
+   {
+      check(false, what + " (socketpair() failed)");
+      return;
+   }
+   unique_ptr<FdPollGrp> group(FdPollGrp::create(impl.c_str()));
+   RecordingItem itemA;
+   FdPollItemHandle handleA = group->addPollItem(pairA[0], FPEM_Read, &itemA);
+   // The kqueue group queues an error for this one, delivered by a later wait
+   FailingFd refused(impl);
+   RecordingItem failing;
+   FdPollItemHandle handleFailing = NULL;
+   if (isKqueue)
+   {
+      handleFailing = group->addPollItemNotifyOnFailure(refused.fd(), FPEM_Read, &failing);
+   }
+   const int oldNumber = group->getEPollFd();
+
+   if (isKqueue)
+   {
+      // A child that never calls the group: destroying it must not close the
+      // number, which is not the parent's kqueue there and may be in use
+      const pid_t idle = ::fork();
+      if (idle == 0)
+      {
+         const rlimit noCore = {0, 0};
+         ::setrlimit(RLIMIT_CORE, &noCore);
+         const Socket other = boundUdpSocket();
+         if (other == INVALID_SOCKET) ::_exit(2);
+         if (other != oldNumber)
+         {
+            if (::dup2(other, oldNumber) != oldNumber) ::_exit(3);
+            ::close(other);
+         }
+         group.reset();
+         ::_exit(::fcntl(oldNumber, F_GETFD) == -1 ? 14 : 0);
+      }
+      if (idle < 0)
+      {
+         check(false, what + " (fork() failed)");
+         return;
+      }
+      int idleStatus = 0;
+      pid_t idleWaited;
+      do
+      {
+         idleWaited = ::waitpid(idle, &idleStatus, 0);
+      } while (idleWaited < 0 && errno == EINTR);
+      const int idleCode = (idleWaited == idle && WIFEXITED(idleStatus)) ? WEXITSTATUS(idleStatus) : -1;
+      check(idleCode == 0, what + ": an idle child does not close the parent's number, exit code " + to_string(idleCode));
+   }
+
+   const pid_t child = ::fork();
+   if (child == 0)
+   {
+      const rlimit noCore = {0, 0};
+      ::setrlimit(RLIMIT_CORE, &noCore);
+      if (isKqueue)
+      {
+         // The kqueue number is closed in the child: take it for another use
+         const Socket other = boundUdpSocket();
+         if (other == INVALID_SOCKET) ::_exit(2);
+         if (other != oldNumber)
+         {
+            if (::dup2(other, oldNumber) != oldNumber) ::_exit(3);
+            ::close(other);
+         }
+         if (!selectReady(*group)) ::_exit(10);
+         group->waitAndProcess(0);
+         if (failing.mEvents == 0 || (failing.mMask & FPEM_Error) == 0) ::_exit(11);
+         group->delPollItem(handleFailing);
+      }
+      char byte = 'a';
+      char received;
+      if (::send(pairA[1], &byte, 1, 0) != 1) ::_exit(4);
+      if (!waitsForEvent(*group, itemA, FPEM_Read)) ::_exit(12);
+      if (::recv(pairA[0], &received, 1, MSG_DONTWAIT) != 1) ::_exit(5);
+
+      int pairB[2];
+      if (::socketpair(AF_UNIX, SOCK_DGRAM, 0, pairB) < 0) ::_exit(6);
+      RecordingItem itemB;
+      FdPollItemHandle handleB = group->addPollItem(pairB[0], FPEM_Read, &itemB);
+      if (::send(pairB[1], &byte, 1, 0) != 1) ::_exit(7);
+      if (!waitsForEvent(*group, itemB, FPEM_Read)) ::_exit(13);
+
+      group->delPollItem(handleB);
+      group->delPollItem(handleA);
+      group.reset();
+      if (isKqueue && ::fcntl(oldNumber, F_GETFD) == -1) ::_exit(14);
+      ::_exit(0);
+   }
+   if (child < 0)
+   {
+      check(false, what + " (fork() failed)");
+      return;
+   }
+   int status = 0;
+   pid_t waited;
+   do
+   {
+      waited = ::waitpid(child, &status, 0);
+   } while (waited < 0 && errno == EINTR);
+   const int code = (waited == child && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+   check(code == 0, what + ": child exit code " + to_string(code));
+
+   // The parent's group is not affected by the child
+   itemA.mMask = 0;
+   char byte = 'p';
+   check(::send(pairA[1], &byte, 1, 0) == 1 && waitsForEvent(*group, itemA, FPEM_Read),
+         what + ": the parent's group still works");
+   if (isKqueue)
+   {
+      group->waitAndProcess(0);
+      check(failing.mEvents > 0 && (failing.mMask & FPEM_Error) != 0,
+            what + ": the parent still gets its queued error");
+      group->delPollItem(handleFailing);
+   }
+   group->delPollItem(handleA);
+   ::close(pairA[0]);
+   ::close(pairA[1]);
+}
+
 #endif
 
 int
@@ -1083,6 +1227,10 @@ main()
       }
       havePoll = havePoll || impl == "poll";
       modifiesDescriptorZero(impl);
+      if (impl != "epoll")
+      {
+         worksInForkedChild(impl);
+      }
       deletesClosedSocket(impl);
       deletedItemGetsNoMoreEvents(impl);
       droppedInterestIsNotDelivered(impl);

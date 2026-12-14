@@ -1246,8 +1246,9 @@ FdPollImplEpoll::epollWait(int waitMs)
  *  - read and write readiness of an fd arrive as two kevents, each
  *    delivered as its own callback, filtered by the item's current interest
  *  - the wakeup for queued errors is an EVFILT_USER event, not an eventfd
- *  - a kqueue is not inherited by fork() children: create the group
- *    after fork
+ *  - a kqueue is not inherited by fork() children (the epoll instance is
+ *    shared): the group notices the new pid on its next call and creates a
+ *    kqueue of its own in the child, registering its items again
  *
  *****************************************************************/
 
@@ -1276,7 +1277,7 @@ class FdPollImplKqueue : public FdPollGrp
       virtual bool              waitAndProcess(int ms=0);
 
       /// See baseclass. This is the kqueue fd (kqueue()), an int, not a Socket
-      virtual int               getEPollFd() const { return mKqueueFd; }
+      virtual int               getEPollFd() const;
       virtual void buildFdSet(FdSet& fdSet);
       virtual bool processFdSet(FdSet& fdset);
 
@@ -1313,10 +1314,13 @@ class FdPollImplKqueue : public FdPollGrp
       void                      cancelError(ItemInfo& info);
       bool                      processQueuedErrors();
       void                      updateWakeup();
+      void                      checkFork();
+      void                      recreate();
 
       std::vector<ItemInfo>     mItems; // indexed by fd
       unsigned int              mNextSerial;
       int                       mKqueueFd;       // from kqueue()
+      pid_t                     mPid;            // the process that created mKqueueFd
 
       /*
        * Temporary cache of the events of one wait. It is a member so that
@@ -1353,6 +1357,7 @@ class FdPollImplKqueue : public FdPollGrp
 FdPollImplKqueue::FdPollImplKqueue() :
   mNextSerial(0),
   mKqueueFd(-1),
+  mPid(getpid()),
   mErrorsQueued(0),
   mWakeupSignaled(false)
 {
@@ -1377,10 +1382,81 @@ FdPollImplKqueue::~FdPollImplKqueue()
                <<" not deleted prior to destruction");
       }
    }
-   if (mKqueueFd != -1)
+   // In a fork() child that never used the group, mKqueueFd is the
+   // parent's number, closed here, and may belong to something else now
+   if (mKqueueFd != -1 && getpid() == mPid)
    {
       close(mKqueueFd);
    }
+}
+
+int
+FdPollImplKqueue::getEPollFd() const
+{
+   // create() hands out non-const groups only; the fork check is not a
+   // change of the group the caller can see
+   const_cast<FdPollImplKqueue*>(this)->checkFork();
+   return mKqueueFd;
+}
+
+/**
+   A kqueue is not inherited by fork(): in the child its descriptor number
+   is closed, and the child's next open() may take it. Called at the entry
+   of every method that uses the kqueue.
+**/
+void
+FdPollImplKqueue::checkFork()
+{
+   if (getpid() != mPid)
+   {
+      recreate();
+   }
+}
+
+/**
+   Creates a kqueue in a fork() child and registers the items again. The
+   old descriptor number is never closed: in the child it is not ours.
+   A fork() inside a callback leaves the cached events (mEvCache) valid,
+   they are copies. An item whose registration fails is treated like a
+   failed modify.
+**/
+void
+FdPollImplKqueue::recreate()
+{
+   WarningLog(<<"kqueue: fork() detected, creating a kqueue for the child");
+   if ( (mKqueueFd = kqueue()) < 0 )
+   {
+      CritLog(<<"kqueue() failed: "<<strError(errno));
+      abort();
+   }
+   mPid = getpid();
+   mWakeupSignaled = false;
+   for (size_t fd = 0; fd < mItems.size(); fd++)
+   {
+      ItemInfo& info = mItems[fd];
+      if (info.mItem == NULL || (info.mFlags & NotRegistered) || info.mFilters == 0)
+      {
+         continue;
+      }
+      const FdPollEventMask wanted = info.mFilters;
+      info.mFilters = 0;
+      const int err = changeFilters((int)fd, wanted, info);
+      if (err != 0)
+      {
+         if (!(info.mFlags & NotifyOnFailure))
+         {
+            CritLog(<<"kevent(ADD) fd="<<fd<<" after fork failed: " << strError(err));
+            abort();
+         }
+         ErrLog(<<"kevent(ADD) fd="<<fd<<" after fork failed: " << strError(err));
+         changeFilters((int)fd, 0, info);   // drop a filter that was added; result ignored
+         info.mFilters = 0;
+         info.mFlags |= NotRegistered;
+         queueError((int)fd);
+      }
+   }
+   // Errors queued before the fork must make the new kqueue readable
+   updateWakeup();
 }
 
 FdPollItemHandle
@@ -1483,6 +1559,7 @@ FdPollImplKqueue::addItem(Socket fd, FdPollEventMask newMask, FdPollItemIf *item
                           bool notifyOnFailure)
 {
    resip_assert(fd>=0);
+   checkFork();
    if (mItems.size() <= (unsigned)fd)
    {
       unsigned newsz = fd+1;
@@ -1540,6 +1617,7 @@ FdPollImplKqueue::addItem(Socket fd, FdPollEventMask newMask, FdPollItemIf *item
 void
 FdPollImplKqueue::modPollItem(const FdPollItemHandle handle, FdPollEventMask newMask)
 {
+   checkFork();
    int fd = IMPL_KQUEUE_HandleToFd(handle);
    resip_assert(fd>=0 && ((unsigned)fd) < mItems.size());
    ItemInfo& info = mItems[fd];
@@ -1574,6 +1652,7 @@ FdPollImplKqueue::modPollItem(const FdPollItemHandle handle, FdPollEventMask new
 void
 FdPollImplKqueue::delPollItem(FdPollItemHandle handle)
 {
+   checkFork();
    int fd = IMPL_KQUEUE_HandleToFd(handle);
    resip_assert(fd>=0 && ((unsigned)fd) < mItems.size());
    ItemInfo& info = mItems[fd];
@@ -1732,6 +1811,7 @@ bool
 FdPollImplKqueue::waitAndProcess(int ms)
 {
    resip_assert( mEvCache.size() > 0 );
+   checkFork();
 
    return kqueueWait(ms);
 }
@@ -1739,6 +1819,7 @@ FdPollImplKqueue::waitAndProcess(int ms)
 void
 FdPollImplKqueue::buildFdSet(FdSet& fdset)
 {
+   checkFork();
    int fd = getEPollFd();
    if (fd != -1)
    {
@@ -1750,6 +1831,7 @@ bool
 FdPollImplKqueue::processFdSet(FdSet& fdset)
 {
    // Queued errors keep the kqueue fd readable through the EVFILT_USER event
+   checkFork();
    int fd = getEPollFd();
    if (fd != -1 && fdset.readyToRead(fd))
    {

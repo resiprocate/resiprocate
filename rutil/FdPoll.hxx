@@ -91,6 +91,11 @@ class FdPollGrp
       enum { EpollMaxEventsPerWait = 200 };
 
       /// factory
+      /// fork(): the epoll group shares its instance with a fork() child
+      /// (events and registrations are shared with the parent): create the
+      /// group after fork, or do not use it in both. The kqueue group
+      /// detects the fork and registers its items again in the child. The
+      /// poll and fdset groups keep no kernel state.
       static FdPollGrp* create(const char *implName=NULL);
       /// Return candidate impl names with vertical bar (|) between them
       /// Intended for help messages

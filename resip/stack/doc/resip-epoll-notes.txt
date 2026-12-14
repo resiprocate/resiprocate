@@ -144,4 +144,6 @@ buildFdSet()/processFdSet() serve select() loops as with epoll.
 Read comes before Error while unread data remains: a peer that sends data and
 then resets gets a Read callback first (like poll and select, and unlike epoll,
 which reports the error at once); the error follows on a later wait.
-A kqueue is not inherited by fork() children: create the group after fork.
+A kqueue is not inherited by fork() children (an epoll instance is shared with
+them). The kqueue group compares getpid() on each call; in a child it creates a
+new kqueue, registers its items again and never closes the parent's number.
