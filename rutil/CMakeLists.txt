@@ -239,7 +239,7 @@ endif()
 target_compile_features(rutil PUBLIC cxx_std_11)
 
 if(WIN32)
-   target_link_libraries(rutil PUBLIC winmm)
+   target_link_libraries(rutil PUBLIC winmm ntdll ws2_32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
    target_link_libraries(rutil PUBLIC rt)
 endif()

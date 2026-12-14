@@ -169,7 +169,7 @@ class ResipClock
                   /** Last stored time. Using InterlockedExchange (CMPXCHG8B) the alignment is not necessary, but it shouldn't hurt.
                       Align it on a cache line since it is rarely written and read often (to avoid false-sharing).
                   */
-                  static _declspec(align(128)) volatile uint64_t mBaseTime;
+                  alignas(128) static volatile uint64_t mBaseTime;
                   /** Max elapsed time since last GTC64 call, in milliseconds, before writing mBaseTime.
                       Cannot exceed UINT_MAX - mBaseTimeCushion.
                   */

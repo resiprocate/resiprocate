@@ -49,7 +49,7 @@ install_and_preserve_hierarchy(${CMAKE_INSTALL_INCLUDEDIR}/reflow ${INCLUDES})
 if(BUILD_TESTING)
    # For the test directories: test() is run by ctest, manual_test() isn't
    function(copy_openssl_dlls)
-      if(WIN32 AND WITH_SSL)
+      if(WIN32 AND WITH_SSL AND TARGET OPENSSL)
         add_custom_command ( TARGET ${ARGV0} POST_BUILD
           COMMAND ${CMAKE_COMMAND} -E copy_if_different
           $<TARGET_FILE:OPENSSL> $<TARGET_FILE_DIR:${ARGV0}>

@@ -927,9 +927,8 @@ tcpLoopbackPair(Socket* local, Socket* peer)
 
 // A peer that sends data and then resets the connection (RST): the data
 // must be read before the failure is reported, or Connection drops a SIP
-// response it was sent. poll() and select() give Read first; kqueue must
-// too, although it knows of the reset at once. epoll is not covered: it
-// reports the error at once, with the data still unread.
+// response it was sent. Every group must give Read first, although epoll,
+// poll() on Linux and kqueue know of the reset at once.
 static void
 readsDataBeforeReset(const string& impl, bool withWrite)
 {
@@ -1236,13 +1235,8 @@ main()
       droppedInterestIsNotDelivered(impl);
       droppedInterestLeavesTheKernel(impl);
       replacedDescriptorGetsNoStaleEvent(impl);
-      // epoll reports a reset at once, with the data unread, and so does poll()
-      // on Linux (POLLERR with POLLIN); macOS poll() passes but is not pinned here
-      if (impl == "kqueue" || impl == "fdset")
-      {
-         readsDataBeforeReset(impl, true);
-         readsDataBeforeReset(impl, false);
-      }
+      readsDataBeforeReset(impl, true);
+      readsDataBeforeReset(impl, false);
       // select() fails outright on a closed descriptor, and has no hangup
       if (impl == "epoll" || impl == "poll" || impl == "kqueue")
       {

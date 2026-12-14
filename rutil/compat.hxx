@@ -260,7 +260,7 @@ hton64(const uint64_t input)
 
 #endif
 
-#ifndef _MSC_VER
+#ifndef _WIN32
 // strerror_r has two incompatible signatures depending on feature-test macros
 // and the platform's libc. The GNU variant returns char* (the message, which
 // may not be 'buf'); the XSI/POSIX variant returns int (0 on success) and
@@ -278,7 +278,7 @@ inline const char* strErrorResult(int result, char* buf)
 inline std::string strError(int err)
 {
    char buf[256];
-#ifdef _MSC_VER
+#ifdef _WIN32
    strerror_s(buf, sizeof(buf), err);
    return buf;
 #else

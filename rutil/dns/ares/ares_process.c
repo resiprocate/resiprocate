@@ -154,6 +154,7 @@ static void write_tcp_data_core(ares_channel channel, int server_idx,
    if (vec)
    {
       int err;
+      DWORD bytes_sent = 0;
       /* Fill in the iovecs and send. */
       n = 0;
       for (sendreq = server->qhead; sendreq; sendreq = sendreq->next)
@@ -162,10 +163,14 @@ static void write_tcp_data_core(ares_channel channel, int server_idx,
          vec[n].len = sendreq->len;
          n++;
       }
-      err = WSASend(server->tcp_socket, vec, n, &count, 0, 0, 0);
+      err = WSASend(server->tcp_socket, vec, n, &bytes_sent, 0, 0, 0);
       if (err == SOCKET_ERROR)
       {
          count = -1;
+      }
+      else
+      {
+         count = (int)bytes_sent;
       }
       free(vec);
 #else
