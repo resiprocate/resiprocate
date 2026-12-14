@@ -397,6 +397,27 @@ UserAgent::getIncomingConversationProfile(const SipMessage& msg)
 
    // Examine the sip message, and select the most appropriate conversation profile
 
+   // Check if the request arrived over a registration's flow (RFC 5626 outbound: the profile has an instance id and
+   // clientOutboundEnabled).  Several profiles may register the same AOR, one per proxy; with an instance id their
+   // Contacts have no rinstance, so their Contact URIs are the same and the check below can't tell them apart.  The
+   // flow can: it is the proxy that sent us the request.  DUM sends a dialog's requests over its profile's flow, so
+   // picking this profile sends them back through the same proxy - which may be the only one that can reach the
+   // caller (eg: if the caller is only reachable over its own connection to that proxy).
+   const Tuple& source = msg.getSource();
+   if (source.getFlowKey() != 0)
+   {
+      ConversationProfileMap::iterator conIt;
+      for(conIt = mConversationProfiles.begin(); conIt != mConversationProfiles.end(); conIt++)
+      {
+         const Tuple& flow = conIt->second->getClientOutboundFlowTuple();
+         if (flow.getFlowKey() == source.getFlowKey() && flow.getType() == source.getType())
+         {
+            InfoLog(<< "getIncomingConversationProfile: request arrived over the registration flow of the profile for " << conIt->second->getDefaultFrom().uri().getAor() << " - MATCHED!");
+            return conIt->second;
+         }
+      }
+   }
+
    // Check if request uri matches registration contact
    const Uri& requestUri = msg.header(h_RequestLine).uri();
    RegistrationMap::iterator regIt;
