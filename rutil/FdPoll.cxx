@@ -703,8 +703,11 @@ FdPollImplPoll::waitAndProcess(int ms)
                // without reading it. Deliver Read only while data is
                // waiting and the item reads (as the kqueue group does);
                // poll() is level-triggered, so the error comes on a later
-               // wait, once the item has read the data.
-               if ((revents & POLLERR) && (pollFDArray[index].events & POLLIN) &&
+               // wait, once the item has read the data. Test the item's
+               // current registration: an earlier callback of this wait
+               // may have dropped its Read interest.
+               if ((revents & POLLERR) &&
+                   (mPollFdCache[it->second.mFdPollCacheIndex].events & POLLIN) &&
                    hasUnreadData(pollFDArray[index].fd))
                {
                   usrMask = FPEM_Read;
@@ -1967,9 +1970,9 @@ FdPollImplKqueue::kqueueWait(int waitMs)
          // A peer that sent data and then reset the connection reports the
          // error at once, but the data is still in the socket buffer and
          // the owner (Connection) drops the connection on an error without
-         // reading it. poll() and select() deliver Read first, and recv()
-         // returns the data before the failure. Do the same: while data
-         // is waiting and the item reads, deliver Read only. The knote is
+         // reading it. recv() returns the data before the failure, so, as
+         // the epoll and poll groups do, while data is waiting and the
+         // item reads, deliver Read only. The knote is
          // level-triggered, so the error comes on a later wait, once the
          // item has read the data. Both filters' events of this wait are
          // dropped, so that the other one is not delivered as an error.
