@@ -91,6 +91,10 @@ TcpConnection::write( const char* buf, const int count )
 
 #if defined(WIN32)
    int bytesWritten = ::send(getSocket(), buf, count, 0);
+#elif defined(MSG_NOSIGNAL)
+   // No SIGPIPE if the peer has closed the connection: a library must not
+   // kill an application that doesn't ignore the signal
+   int bytesWritten = ::send(getSocket(), buf, count, MSG_NOSIGNAL);
 #else
    int bytesWritten = ::write(getSocket(), buf, count);
 #endif
