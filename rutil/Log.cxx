@@ -658,7 +658,7 @@ Log::tags(Log::Level level,
 
          std::tm now_tm = {};
          // Note the argument order is intentionally reversed between the two
-#ifdef _MSC_VER
+#ifdef _WIN32
          gmtime_s(&now_tm, &now_t);
 #else
          gmtime_r(&now_t, &now_tm);
