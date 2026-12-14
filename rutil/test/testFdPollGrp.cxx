@@ -211,6 +211,53 @@ reportsFailedModifyAsError(const string& impl)
    group->delPollItem(handle);
 }
 
+// Closes fd and puts another socket on the same descriptor number, as a new
+// socket does after a close() without delPollItem()
+static bool
+reuseDescriptor(Socket fd)
+{
+   ::close(fd);
+   const Socket other = boundUdpSocket();
+   if (other == INVALID_SOCKET)
+   {
+      return false;
+   }
+   const bool same = (other == fd) || (::dup2(other, fd) == fd);
+   if (other != fd)
+   {
+      ::close(other);
+   }
+   return same;
+}
+
+// A socket closed while registered, and its descriptor number taken by a new
+// socket: a modify must find that the registration is gone, as EPOLL_CTL_MOD
+// does, instead of silently watching the new socket.
+static void
+modifyDetectsReusedDescriptor(const string& impl)
+{
+   const string what = impl + ": modPollItem() on a reused descriptor is reported as an error";
+   unique_ptr<FdPollGrp> group(FdPollGrp::create(impl.c_str()));
+   RecordingItem item;
+   const Socket fd = boundUdpSocket();
+   FdPollItemHandle handle = group->addPollItemNotifyOnFailure(fd, FPEM_Read, &item);
+   if (!reuseDescriptor(fd))
+   {
+      check(false, what + " (descriptor setup failed)");
+      group->delPollItem(handle);
+      return;
+   }
+   group->modPollItem(handle, FPEM_Read|FPEM_Write);
+   check(item.mEvents == 0, what + ": delivery is deferred");
+   for (int attempt = 0; attempt < 3 && item.mEvents == 0; attempt++)
+   {
+      group->waitAndProcess(0);
+   }
+   check(item.mEvents > 0 && (item.mMask & FPEM_Error) != 0, what);
+   group->delPollItem(handle);
+   ::close(fd);
+}
+
 // A hangup must allow the last bytes to be read before EOF, rather than
 // become a fatal error that makes Connection discard those bytes.
 static void
@@ -261,7 +308,7 @@ reportsFailedAddAsError(const string& impl)
    group->delPollItem(handle);
 }
 
-enum FatalCase { FatalAdd, FatalModify, FatalDelete, FatalLiveDuplicate };
+enum FatalCase { FatalAdd, FatalModify, FatalDelete, FatalLiveDuplicate, FatalModifyReused };
 
 // Items added without addPollItemNotifyOnFailure() keep the fail-fast
 // behavior, and so does adding a descriptor another live item still holds.
@@ -271,7 +318,8 @@ retainsFatalControlFailures(const string& impl, FatalCase fatalCase)
    const char* names[] = { ": failed ADD without opt-in remains fatal",
                            ": failed MOD without opt-in remains fatal",
                            ": failed DEL without opt-in remains fatal",
-                           ": adding a descriptor owned by a live item remains fatal" };
+                           ": adding a descriptor owned by a live item remains fatal",
+                           ": MOD of a reused descriptor without opt-in remains fatal" };
    const string what = impl + names[fatalCase];
    const pid_t child = ::fork();
    if(child == 0)
@@ -299,8 +347,15 @@ retainsFatalControlFailures(const string& impl, FatalCase fatalCase)
          else
          {
             const FdPollItemHandle handle = group->addPollItem(fd, FPEM_Read, &item);
-            ::close(fd);
-            if(fatalCase == FatalModify)
+            if(fatalCase == FatalModifyReused)
+            {
+               if(!reuseDescriptor(fd)) ::_exit(2);
+            }
+            else
+            {
+               ::close(fd);
+            }
+            if(fatalCase == FatalModify || fatalCase == FatalModifyReused)
             {
                group->modPollItem(handle, FPEM_Read|FPEM_Write);
             }
@@ -1053,9 +1108,11 @@ main()
       if (impl == "epoll" || impl == "kqueue")
       {
          reportsFailedAddAsError(impl);
+         modifyDetectsReusedDescriptor(impl);
          retainsFatalControlFailures(impl, FatalAdd);
          retainsFatalControlFailures(impl, FatalModify);
          retainsFatalControlFailures(impl, FatalDelete);
+         retainsFatalControlFailures(impl, FatalModifyReused);
          retainsFatalControlFailures(impl, FatalLiveDuplicate);
          wakesSelectForQueuedErrors(impl);
          dispatchesReadyDescriptorsFairly(impl, false);

@@ -1239,8 +1239,9 @@ FdPollImplEpoll::epollWait(int waitMs)
  *    error or hangup events either
  *  - while unread data remains, Read comes before an error (reset): the
  *    error follows on a later wait, once the item has read the data
- *  - a closed and reused fd is detected by a modify that drops a filter,
- *    but not by one that only adds filters (EV_ADD succeeds on the new fd)
+ *  - a modify detects a closed or reused fd (ENOENT), like epoll: filters
+ *    the item holds are enabled again, not added again, and EV_ENABLE
+ *    fails when the knote is gone
  *  - no lock, like epoll
  *  - read and write readiness of an fd arrive as two kevents, each
  *    delivered as its own callback, filtered by the item's current interest
@@ -1397,9 +1398,11 @@ FdPollImplKqueue::addPollItemNotifyOnFailure(Socket fd, FdPollEventMask newMask,
 /**
    Makes the kernel registrations of fd match {wanted} (FPEM_Read and
    FPEM_Write; FPEM_Error and FPEM_Edge add nothing) with one kevent()
-   call: EV_ADD for each wanted filter, even if registered already (like
-   EPOLL_CTL_MOD, this makes the kernel check the fd, so a closed fd is
-   found), EV_DELETE for each registered one that is not wanted.
+   call: EV_ENABLE for each wanted filter the item holds already (like
+   EPOLL_CTL_MOD, this makes the kernel check that the knote still exists,
+   so a closed or reused fd gives ENOENT; EV_ADD would succeed on the new
+   fd), EV_ADD for each wanted filter it does not hold, EV_DELETE for each
+   held one that is not wanted.
    EV_RECEIPT gives every change its own result, so one failure does not
    hide the others. Returns 0, or the errno of the first failed change.
 **/
@@ -1418,7 +1421,8 @@ FdPollImplKqueue::changeFilters(int fd, FdPollEventMask wanted, ItemInfo& info)
    {
       if (wanted & kinds[kind].bit)
       {
-         EV_SET(&changes[nchanges], fd, kinds[kind].filter, EV_ADD|EV_RECEIPT, 0, 0, NULL);
+         const int action = (info.mFilters & kinds[kind].bit) ? EV_ENABLE : EV_ADD;
+         EV_SET(&changes[nchanges], fd, kinds[kind].filter, action|EV_RECEIPT, 0, 0, NULL);
          nchanges++;
       }
       else if (info.mFilters & kinds[kind].bit)
@@ -1447,23 +1451,23 @@ FdPollImplKqueue::changeFilters(int fd, FdPollEventMask wanted, ItemInfo& info)
       }
       const int err = (int)results[idx].data;
       const unsigned char bit = (results[idx].filter == EVFILT_READ) ? FPEM_Read : FPEM_Write;
-      bool added = false;
+      bool wantedKnote = false;
       for (int change = 0; change < nchanges; change++)
       {
          if (changes[change].filter == results[idx].filter)
          {
-            added = (changes[change].flags & EV_ADD) != 0;
+            wantedKnote = (changes[change].flags & EV_DELETE) == 0;
          }
       }
-      if (err == 0 && added)
+      if (err == 0 && wantedKnote)
       {
          info.mFilters |= bit;
       }
       else
       {
          // A delete took the knote away. A failed change leaves none:
-         // EBADF/ENOENT say the kernel holds nothing, EINVAL that the add
-         // did not happen.
+         // EBADF/ENOENT say the kernel holds nothing (a failed enable: the
+         // fd was closed or reused), EINVAL that the add did not happen.
          info.mFilters &= ~bit;
          if (err != 0 && firstError == 0)
          {
