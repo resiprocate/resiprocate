@@ -1235,11 +1235,7 @@ main()
       deletedItemGetsNoMoreEvents(impl);
       droppedInterestIsNotDelivered(impl);
       droppedInterestLeavesTheKernel(impl);
-      // the poll group (tried) hands the new item the old item's event
-      if (impl == "epoll" || impl == "kqueue")
-      {
-         replacedDescriptorGetsNoStaleEvent(impl);
-      }
+      replacedDescriptorGetsNoStaleEvent(impl);
       // epoll reports a reset at once, with the data unread, and so does poll()
       // on Linux (POLLERR with POLLIN); macOS poll() passes but is not pinned here
       if (impl == "kqueue" || impl == "fdset")
