@@ -1,0 +1,61 @@
+name: macOS-CI
+on: [push, pull_request]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build with Apple clang
+    # Apple silicon.  The kqueue poll group (rutil/FdPoll.cxx) is only compiled
+    # on Apple platforms and the BSDs, so this is the job that builds and tests
+    # it; SipStack uses it by default here.
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      # OpenSSL 3, as on the Linux and Windows jobs: Homebrew's default openssl
+      # may be a newer major.  repro, reTurn, TFM, recon and the media libraries
+      # are left out for now (they need Berkeley DB, asio, cppunit, ...).
+      - name: Install Dependencies
+        run: brew install openssl@3
+
+      - name: Configure
+        run: >
+          cmake
+          -S ${{ github.workspace }}
+          -B ${{ github.workspace }}/_build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
+          -DUSE_CONTRIB=OFF
+          -DWITH_C_ARES=OFF
+          -DUSE_POPT=OFF
+          -DUSE_MAXMIND_GEOIP=OFF
+          -DBUILD_REPRO=OFF
+          -DBUILD_RETURN=OFF
+          -DBUILD_REFLOW=OFF
+          -DBUILD_MEDIA=OFF
+          -DBUILD_REND=OFF
+          -DBUILD_TFM=OFF
+          -DBUILD_RECON=OFF
+          -DBUILD_QPID_PROTON=OFF
+          -DBUILD_DSO_PLUGINS=OFF
+          -DREGENERATE_MEDIA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build ${{ github.workspace }}/_build --parallel
+
+      # A failing test is run once more before failing the job, as on the
+      # other jobs, since CI runners occasionally stall for seconds.
+      - name: Test
+        run: >
+          ctest
+          --test-dir ${{ github.workspace }}/_build
+          --output-on-failure
+          --timeout 600
+          --repeat until-pass:2
