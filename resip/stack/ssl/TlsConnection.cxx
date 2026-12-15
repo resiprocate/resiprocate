@@ -13,6 +13,7 @@
 #include "rutil/Socket.hxx"
 
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <openssl/opensslv.h>
 #if !defined(LIBRESSL_VERSION_NUMBER)
@@ -26,9 +27,6 @@
 #include <openssl/x509v3.h>
 #include <openssl/ssl.h>
 #include <openssl/bio.h>
-#if !defined(WIN32)
-#include <unistd.h>
-#endif
 #endif
 
 using namespace resip;
@@ -47,17 +45,19 @@ using namespace resip;
 namespace
 {
 
-struct NoSigpipeBioData
+// The descriptor is kept in the BIO's data pointer, so creating the BIO
+// allocates nothing.  The BIO never closes it: the socket belongs to the
+// Connection, and only BIO_NOCLOSE is accepted.
+int
+bioFd(BIO* bio)
 {
-   int mFd;
-};
+   return (int)(intptr_t)BIO_get_data(bio);
+}
 
 int
 noSigpipeBioCreate(BIO* bio)
 {
-   NoSigpipeBioData* data = new NoSigpipeBioData;
-   data->mFd = -1;
-   BIO_set_data(bio, data);
+   BIO_set_data(bio, 0);
    BIO_set_init(bio, 0);
    return 1;
 }
@@ -69,17 +69,7 @@ noSigpipeBioDestroy(BIO* bio)
    {
       return 0;
    }
-   NoSigpipeBioData* data = static_cast<NoSigpipeBioData*>(BIO_get_data(bio));
-   if (data)
-   {
-      // resip passes BIO_NOCLOSE: the socket belongs to the Connection
-      if (BIO_get_shutdown(bio) && BIO_get_init(bio) && data->mFd >= 0)
-      {
-         ::close(data->mFd);
-      }
-      delete data;
-      BIO_set_data(bio, 0);
-   }
+   BIO_set_data(bio, 0);
    BIO_set_init(bio, 0);
    return 1;
 }
@@ -87,13 +77,12 @@ noSigpipeBioDestroy(BIO* bio)
 int
 noSigpipeBioWrite(BIO* bio, const char* buf, int len)
 {
-   NoSigpipeBioData* data = static_cast<NoSigpipeBioData*>(BIO_get_data(bio));
-   if (buf == 0 || data == 0 || !BIO_get_init(bio))
+   if (buf == 0 || !BIO_get_init(bio))
    {
       return 0;
    }
    errno = 0;
-   int ret = (int)::send(data->mFd, buf, (size_t)len, MSG_NOSIGNAL);
+   int ret = (int)::send(bioFd(bio), buf, (size_t)len, MSG_NOSIGNAL);
    BIO_clear_retry_flags(bio);
    if (ret <= 0 && BIO_sock_should_retry(ret))
    {
@@ -111,13 +100,12 @@ noSigpipeBioPuts(BIO* bio, const char* str)
 int
 noSigpipeBioRead(BIO* bio, char* buf, int len)
 {
-   NoSigpipeBioData* data = static_cast<NoSigpipeBioData*>(BIO_get_data(bio));
-   if (buf == 0 || data == 0 || !BIO_get_init(bio))
+   if (buf == 0 || !BIO_get_init(bio))
    {
       return 0;
    }
    errno = 0;
-   int ret = (int)::recv(data->mFd, buf, (size_t)len, 0);
+   int ret = (int)::recv(bioFd(bio), buf, (size_t)len, 0);
    BIO_clear_retry_flags(bio);
    if (ret <= 0)
    {
@@ -138,28 +126,27 @@ noSigpipeBioRead(BIO* bio, char* buf, int len)
 long
 noSigpipeBioCtrl(BIO* bio, int cmd, long num, void* ptr)
 {
-   NoSigpipeBioData* data = static_cast<NoSigpipeBioData*>(BIO_get_data(bio));
    long ret = 1;
    switch (cmd)
    {
       case BIO_C_SET_FD:
-         // As OpenSSL's: the descriptor is *ptr, the close flag is num
-         if (data == 0 || ptr == 0)
+         // As OpenSSL's: the descriptor is *ptr, the close flag is num (only
+         // BIO_NOCLOSE)
+         if (ptr == 0 || num != BIO_NOCLOSE)
          {
             return 0;
          }
-         data->mFd = *static_cast<int*>(ptr);
-         BIO_set_shutdown(bio, (int)num);
+         BIO_set_data(bio, (void*)(intptr_t)*static_cast<int*>(ptr));
          BIO_set_init(bio, 1);
          break;
       case BIO_C_GET_FD:
-         if (data && BIO_get_init(bio))
+         if (BIO_get_init(bio))
          {
             if (ptr)
             {
-               *static_cast<int*>(ptr) = data->mFd;
+               *static_cast<int*>(ptr) = bioFd(bio);
             }
-            ret = data->mFd;
+            ret = bioFd(bio);
          }
          else
          {
@@ -167,10 +154,7 @@ noSigpipeBioCtrl(BIO* bio, int cmd, long num, void* ptr)
          }
          break;
       case BIO_CTRL_GET_CLOSE:
-         ret = BIO_get_shutdown(bio);
-         break;
-      case BIO_CTRL_SET_CLOSE:
-         BIO_set_shutdown(bio, (int)num);
+         ret = BIO_NOCLOSE;
          break;
       case BIO_CTRL_DUP:
       case BIO_CTRL_FLUSH:
