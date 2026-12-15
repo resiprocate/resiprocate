@@ -142,15 +142,21 @@ class ReTurnUserFileScanner
    private:
       time_t mLoadedTime;
       ReTurnConfig& mReTurnConfig;
-      static bool mHup;
+      bool mHup;
       int mLoopInterval;
       time_t mNextFileCheck;
       asio::steady_timer mTimer;
+#ifndef WIN32
+      asio::signal_set mSignals;
+#endif
 
       bool hasUserFileChanged();
       void timeout(const asio::error_code& e);
 
-      static void onSignal(int signum);
+#ifndef WIN32
+      void waitForSignal();
+      void onSignal(const asio::error_code& e, int signum);
+#endif
 };
 
 } // namespace

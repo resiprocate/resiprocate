@@ -55,13 +55,10 @@ ServerProcess::onSignal(int signo)
 #ifndef _WIN32
    if(signo == SIGHUP)
    {
-      InfoLog(<<"Received HUP signal, logger reset");
-      Log::reset();
       mReceivedHUP = true;
       return;
    }
 #endif
-   std::cerr << "Shutting down" << endl;
    mFinished = true;
 }
 
@@ -317,13 +314,15 @@ ServerProcess::mainLoop()
    while (!mFinished)
    {
       doWait();
-      if(mReceivedHUP)
+      if(mReceivedHUP.exchange(false))
       {
+         InfoLog(<<"Received HUP signal, logger reset");
+         Log::reset();
          onReload();
-         mReceivedHUP = false;
       }
       onLoop();
    }
+   std::cerr << "Shutting down" << endl;
 }
 
 void

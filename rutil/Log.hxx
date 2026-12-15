@@ -280,7 +280,7 @@ class Log
       static std::ostream& Instance(unsigned int bytesToWrite);
       static bool isLogging(Log::Level level, const Subsystem&);
       static void OutputToWin32DebugWindow(const Data& result);      
-      static void reset(); ///< Frees logger stream
+      static void reset(); ///< Frees logger stream.  Locks a mutex: don't call it from a signal handler
 #ifndef WIN32
       static void droppingPrivileges(uid_t uid, pid_t pid);
 #endif

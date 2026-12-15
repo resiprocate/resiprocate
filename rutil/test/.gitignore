@@ -28,6 +28,8 @@
 /testParseBuffer
 /testRandomHex
 /testRandomThread
+/testServerProcess
+/testServerProcess.log
 /testSHA1Stream
 /testThreadIf
 /testXMLCursor

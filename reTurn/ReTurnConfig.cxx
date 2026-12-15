@@ -460,21 +460,22 @@ ReTurnConfig::getUser(const resip::Data& userName, const resip::Data& realm) con
    return std::unique_ptr<UserAuthData>(new UserAuthData(it2->second));
 }
 
-bool ReTurnUserFileScanner::mHup = false;
-
 ReTurnUserFileScanner::ReTurnUserFileScanner(asio::io_context& ioService, ReTurnConfig& reTurnConfig)
  : mLoadedTime(time(0)),
    mReTurnConfig(reTurnConfig),
+   mHup(false),
    mLoopInterval(3),
    mNextFileCheck(mLoadedTime + reTurnConfig.mUserDatabaseCheckInterval),
    mTimer(ioService, seconds(mLoopInterval))
-{
-   mHup = false;
 #ifndef WIN32
    // After all parsing is done, we can set up the signal handler
    // For the moment, HUP will re-read the users file.
    // It won't re-read the whole config
-   signal(SIGHUP, onSignal);
+   , mSignals(ioService, SIGHUP)
+#endif
+{
+#ifndef WIN32
+   waitForSignal();
 #endif
 }
 
@@ -554,23 +555,28 @@ ReTurnUserFileScanner::timeout(const asio::error_code& e)
    start();
 }
 
-void
-ReTurnUserFileScanner::onSignal(int signum)
-{
 #ifndef WIN32
-   if(signum == SIGHUP)
-   {
-      InfoLog(<<"HUP signal received, scheduling a users.txt reload");
-      mHup = true;
-      // also rotate the log file
-      Log::reset();
-   }
-   else
-   {
-      WarningLog(<<"received unexpected signal number " << signum);
-   }
-#endif
+void
+ReTurnUserFileScanner::waitForSignal()
+{
+   mSignals.async_wait(std::bind(&ReTurnUserFileScanner::onSignal, this, std::placeholders::_1, std::placeholders::_2));
 }
+
+// Called by the io_context, not by the signal handler itself, so this can log and take locks
+void
+ReTurnUserFileScanner::onSignal(const asio::error_code& e, int signum)
+{
+   if(e)
+   {
+      return;
+   }
+   InfoLog(<<"HUP signal received, scheduling a users.txt reload");
+   mHup = true;
+   // also rotate the log file
+   Log::reset();
+   waitForSignal();
+}
+#endif
 
 } // namespace
 

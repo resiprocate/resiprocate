@@ -5,6 +5,7 @@
 #  endif
 #endif
 
+#include <atomic>
 #include <chrono>
 
 #include "rutil/Data.hxx"
@@ -19,6 +20,10 @@ public:
    virtual ~ServerProcess();
 
    void mainLoop();
+
+   /* Runs in the signal handler, so it must only set flags: anything that takes
+      a lock or allocates memory (logging does both) can deadlock if the signal
+      interrupted a thread that was doing the same.  mainLoop() does the rest. */
    void onSignal(int signo);
 
 protected:
@@ -64,8 +69,8 @@ protected:
 private:
    std::chrono::milliseconds mWaitPeriod;
    Data mPidFile;
-   bool mFinished;
-   bool mReceivedHUP;
+   std::atomic<bool> mFinished;
+   std::atomic<bool> mReceivedHUP;
 };
 
 }

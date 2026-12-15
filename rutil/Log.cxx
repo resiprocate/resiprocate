@@ -956,6 +956,8 @@ Log::Instance(unsigned int bytesToWrite)
 void 
 Log::reset()
 {
+   // Other threads may be writing to the stream
+   Lock lock(_mutex);
    getLoggerData().reset();
 }
 
