@@ -111,6 +111,7 @@ main()
    int decoy = 96;
    const bool decoyLaid =
       ::setsockopt(v6, IPPROTO_IP, IP_TOS, (const char *)&decoy, sizeof(decoy)) == 0;
+   const int decoyError = decoyLaid ? 0 : getErrno();
 #endif
 
    if (carriesTclass(v6))
@@ -129,6 +130,11 @@ main()
          socklen_t strayTosLen = sizeof(strayTos);
          ::getsockopt(v6, IPPROTO_IP, IP_TOS, (char *)&strayTos, &strayTosLen);
          check(strayTos == decoy, "V6: left the IPv4 level untouched");
+      }
+      else
+      {
+         cerr << "skip V6: IP_TOS cannot be set on an IPv6 socket here (error " << decoyError
+              << "), the IPv4 level is not checked" << endl;
       }
 #endif
    }
