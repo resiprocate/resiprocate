@@ -2325,25 +2325,20 @@ BaseSecurity::decrypt( const Data& decryptorAor, const Pkcs7Contents* contents)
    Data tmp;
    pb.data(tmp, bodyStart);
    // create contents against body
-   Contents* ret = Contents::createContents(contentType, tmp);
+   // ret owns the buffer from addBuffer() on, and everything after that still
+   // parses a plaintext we have no say over - preParseHeaders(), and the
+   // checkParsed() inside getBodyData() - so hold it until the return rather
+   // than losing it, and the buffer with it, on a ParseException.
+   std::unique_ptr<Contents> ret(Contents::createContents(contentType, tmp));
    ret->addBuffer(buffer.release());
    
    // pre-parse headers
    ParseBuffer headersPb(headerStart, bodyStart-4-headerStart);
-   try
-   {
-      ret->preParseHeaders(headersPb);
-   }
-   catch (...)
-   {
-      // ret owns the buffer from addBuffer() on, so it goes with it
-      delete ret;
-      throw;
-   }
+   ret->preParseHeaders(headersPb);
 
    InfoLog( << "Got body data of " << ret->getBodyData() );
 
-   return ret;
+   return ret.release();
 }
 
 

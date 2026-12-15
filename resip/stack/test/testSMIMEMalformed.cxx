@@ -2,6 +2,7 @@
 #include "config.h"
 #endif
 
+#include <cstdio>
 #include <iostream>
 
 #ifdef USE_SSL
@@ -23,15 +24,24 @@
 #include <openssl/pkcs7.h>
 #include <openssl/x509.h>
 
+#ifdef WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
 using namespace resip;
 using namespace std;
 
 // Drives the failure exits of BaseSecurity's S/MIME paths, which take bodies
-// straight off the wire: a plaintext whose MIME doesn't parse, and a signature
-// that doesn't cover the body it came with.  Both leaked - decrypt() the
-// plaintext buffer, checkSignature() the stack PKCS7_get0_signers() returns -
-// and a leak is not a wrong answer, so what these cases are really for is the
-// sanitizer CI job, which runs with detect_leaks=1.
+// straight off the wire: a plaintext whose MIME doesn't parse, at each of the
+// three points in decrypt() a parse of it can throw from, and a signature that
+// doesn't cover the body it came with.  Both leaked - decrypt() the plaintext
+// buffer, checkSignature() the stack PKCS7_get0_signers() returns - and a leak
+// is not a wrong answer, so what these cases are really for is the sanitizer CI
+// job, which runs with detect_leaks=1.
 
 static int failures = 0;
 
@@ -40,6 +50,36 @@ check(const char* what, bool cond)
 {
    cerr << (cond ? "ok   " : "FAIL ") << what << endl;
    if (!cond) ++failures;
+}
+
+// A certificate directory of the test's own, so that the generated test cert and
+// key don't land in C:\sipCerts\ or ~/.sipCerts/ where the default Security()
+// would put them.
+static const Data certsDir("testSMIMEMalformed.certs/");
+static const Data aor("smime@example.org");
+
+static void
+makeDir(const Data& dir)
+{
+#ifdef WIN32
+   _mkdir(dir.c_str());
+#else
+   mkdir(dir.c_str(), 0700);
+#endif
+}
+
+// Called at the start too, so that files left by an earlier run that stopped
+// part way can't change the results
+static void
+removeTestFiles()
+{
+   remove((certsDir + "user_cert_" + aor + ".pem").c_str());
+   remove((certsDir + "user_key_" + aor + ".pem").c_str());
+#ifdef WIN32
+   _rmdir(certsDir.c_str());
+#else
+   rmdir(certsDir.c_str());
+#endif
 }
 
 // An application/pkcs7-mime body enveloped to aor's certificate carrying plaintext
@@ -103,13 +143,16 @@ main(int, char**)
 {
    Log::initialize(Log::Cout, Log::None, "testSMIMEMalformed");
 
-   Security security;
-   const Data aor("smime@example.org");
+   removeTestFiles();
+   makeDir(certsDir);
+
+   Security security(certsDir, BaseSecurity::StrongestSuite);
    security.generateUserCert(aor);
    check("a certificate and key to work with",
          security.hasUserCert(aor) && security.hasUserPrivateKey(aor));
    if (!security.hasUserCert(aor) || !security.hasUserPrivateKey(aor))
    {
+      removeTestFiles();
       return 1;
    }
 
@@ -122,6 +165,20 @@ main(int, char**)
    // without a colon throws from preParseHeaders, after the buffer changed hands
    check("decrypt rejects a plaintext whose headers don't parse",
          decryptThrows(security, aor, Data("Content-Type: text/plain\r\nbroken\r\n\r\nhi")));
+
+   // decrypt(): the Content-Type is well formed and so are the headers, so the
+   // Contents is built and preParseHeaders is already past; what doesn't parse is
+   // the body, and the only thing that touches it before the return is the
+   // getBodyData() in the InfoLog, so this case needs Info logging on to reach it
+   {
+      Log::setLevel(Log::Info);
+      check("decrypt rejects a plaintext whose body doesn't parse",
+            decryptThrows(security, aor,
+                          Data("Content-Type: multipart/mixed; boundary=xyz\r\n"
+                               "\r\n"
+                               "no boundary anywhere in here")));
+      Log::setLevel(Log::None);
+   }
 
    // decrypt(): and a well formed plaintext still comes back
    {
@@ -176,6 +233,8 @@ main(int, char**)
       }
       delete multi;
    }
+
+   removeTestFiles();
 
    cerr << (failures ? "FAILED" : "all ok") << endl;
    return failures ? 1 : 0;
