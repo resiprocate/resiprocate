@@ -1351,6 +1351,11 @@ ReproRunner::createWebAdmin()
          return true;
       }
    }
+   else
+   {
+      InfoLog(<<"WebAdmin is disabled (HttpPort is 0)");
+      return true;
+   }
 
    CritLog(<<"Failed to start any WebAdmin");
    return false;
