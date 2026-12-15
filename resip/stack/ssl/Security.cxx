@@ -9,6 +9,7 @@
 
 #include <ostream>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 
 #include "resip/stack/Contents.hxx"
@@ -1755,6 +1756,7 @@ BaseSecurity::sign(const Data& senderAor, Contents* contents)
       BIO_free(in);
       BIO_free(out);
       sk_X509_free(chain);
+      delete multi;
       WarningLog (<< "Tried to sign with no cert or private key for " << senderAor);
       throw Exception("No cert or private key to sign with",__FILE__,__LINE__);
    }
@@ -1768,6 +1770,7 @@ BaseSecurity::sign(const Data& senderAor, Contents* contents)
       BIO_free(in);
       BIO_free(out);
       sk_X509_free(chain);
+      delete multi;
       ErrLog (<< "X509_check_private_key failed for " << senderAor);
       return 0;
    }
@@ -1792,6 +1795,7 @@ BaseSecurity::sign(const Data& senderAor, Contents* contents)
       BIO_free(in);
       BIO_free(out);
       sk_X509_free(chain);
+      delete multi;
       ErrLog( << "Error creating PKCS7 signature object" );
       return 0;
    }
@@ -2275,8 +2279,11 @@ BaseSecurity::decrypt( const Data& decryptorAor, const Pkcs7Contents* contents)
    BIO_get_mem_ptr(out, &bufMem);
 
    int len = (int)bufMem->length;
-   char* buffer = new char[len];
-   memcpy(buffer, bufMem->data, len);
+   // Nothing owns this until addBuffer() below hands it to the Contents, and
+   // every step in between parses a plaintext we have no say over, so hold it
+   // in a unique_ptr rather than leaking its length on a ParseException.
+   std::unique_ptr<char[]> buffer(new char[len]);
+   memcpy(buffer.get(), bufMem->data, len);
 
    (void)BIO_set_close(out, BIO_CLOSE);
    BIO_free(in);
@@ -2286,7 +2293,7 @@ BaseSecurity::decrypt( const Data& decryptorAor, const Pkcs7Contents* contents)
 
    // parse out the header information and form new body.
    // TODO !jf! this is a really crappy parser - shoudl do proper mime stuff 
-   ParseBuffer pb(buffer, len);
+   ParseBuffer pb(buffer.get(), len);
 
    const char* headerStart = pb.position();
 
@@ -2323,8 +2330,12 @@ BaseSecurity::decrypt( const Data& decryptorAor, const Pkcs7Contents* contents)
    Data tmp;
    pb.data(tmp, bodyStart);
    // create contents against body
-   Contents* ret = Contents::createContents(contentType, tmp);
-   ret->addBuffer(buffer);
+   // ret owns the buffer from addBuffer() on, and everything after that still
+   // parses a plaintext we have no say over - preParseHeaders(), and the
+   // checkParsed() inside getBodyData() - so hold it until the return rather
+   // than losing it, and the buffer with it, on a ParseException.
+   std::unique_ptr<Contents> ret(Contents::createContents(contentType, tmp));
+   ret->addBuffer(buffer.release());
    
    // pre-parse headers
    ParseBuffer headersPb(headerStart, bodyStart-4-headerStart);
@@ -2332,7 +2343,7 @@ BaseSecurity::decrypt( const Data& decryptorAor, const Pkcs7Contents* contents)
 
    InfoLog( << "Got body data of " << ret->getBodyData() );
 
-   return ret;
+   return ret.release();
 }
 
 
@@ -2622,6 +2633,7 @@ BaseSecurity::checkSignature(MultipartSignedContents* multi,
             BIO_free(out);
             BIO_free(pkcs7Bio);
             sk_X509_free(certs);
+            sk_X509_free(signers);
             PKCS7_free(pkcs7);
             return first;
          }
@@ -2662,6 +2674,7 @@ BaseSecurity::checkSignature(MultipartSignedContents* multi,
          BIO_free(out);
          BIO_free(pkcs7Bio);
          sk_X509_free(certs);
+         sk_X509_free(signers);
          PKCS7_free(pkcs7);
          ErrLog(<< "Got PKCS7 data that could not be handled type=" << type );
          return 0;
@@ -2679,6 +2692,7 @@ BaseSecurity::checkSignature(MultipartSignedContents* multi,
    BIO_free(out);
    BIO_free(pkcs7Bio);
    sk_X509_free(certs);
+   sk_X509_free(signers);
    PKCS7_free(pkcs7);
    return first;
 }
