@@ -32,22 +32,18 @@ using namespace std;
 CommandServer::CommandServer(ReproRunner& reproRunner,
                              Data ipAddr,
                              int port, 
-                             IpVersion version,
-                             WebAdmin* webAdmin) :
+                             IpVersion version) :
    XmlRpcHandler(std::make_shared<XmlRpcSocketServer>(*this, port, version, ipAddr)),
-   mReproRunner(reproRunner),
-   mWebAdmin(webAdmin)
+   mReproRunner(reproRunner)
 {
 }
 
 #ifdef BUILD_QPID_PROTON
 CommandServer::CommandServer(ReproRunner& reproRunner,
                              const resip::Data& brokerUrl,
-                             bool broadcast,
-                             WebAdmin* webAdmin) :
+                             bool broadcast) :
    XmlRpcHandler(std::make_shared<XmlRpcProtonServer>(*this, brokerUrl, broadcast)),
-   mReproRunner(reproRunner),
-   mWebAdmin(webAdmin)
+   mReproRunner(reproRunner)
 {
 }
 #endif
@@ -783,7 +779,9 @@ CommandServer::handleHttpRequest(unsigned int connectionId, unsigned int request
    std::set<Data> keys;
    xmlToMap(m, keys, xml);
 
-   if(!mWebAdmin)
+   // Ask each time: a restart replaces the WebAdmin, but not this CommandServer
+   WebAdmin* webAdmin = mReproRunner.getWebAdmin();
+   if(!webAdmin)
    {
       // FIXME - do this without binding the WebAdmin instance to a port
       ErrLog(<<"at least one WebAdmin instance must be configured, even if it is only bound to localhost");
@@ -813,7 +811,7 @@ CommandServer::handleHttpRequest(unsigned int connectionId, unsigned int request
       }
       s.flush();
       int pageNumber = -1; // FIXME - add logic for handling response
-      mWebAdmin->buildPage("GET", uri, pageNumber, user, password);
+      webAdmin->buildPage("GET", uri, pageNumber, user, password);
       sendResponse(connectionId, requestId, Data::Empty, 200, "HTTP Request processed, response ignored");
    }
    catch(std::exception&)

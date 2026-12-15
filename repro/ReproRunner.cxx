@@ -1429,12 +1429,6 @@ ReproRunner::createCommandServer()
    mProxyConfig->getConfigValue("CommandBindAddress", commandServerBindAddresses);
    int commandPort = mProxyConfig->getConfigInt("CommandPort", 5081);
 
-   WebAdmin* webAdmin = 0;
-   if(!mWebAdminList.empty())
-   {
-      webAdmin = mWebAdminList.front();
-   }
-
    if(commandPort != 0)
    {
       if(commandServerBindAddresses.empty())
@@ -1453,7 +1447,7 @@ ReproRunner::createCommandServer()
       {
          if(mUseV4 && DnsUtil::isIpV4Address(*it))
          {
-            CommandServer* pCommandServerV4 = new CommandServer(*this, *it, commandPort, V4, webAdmin);
+            CommandServer* pCommandServerV4 = new CommandServer(*this, *it, commandPort, V4);
 
             if(pCommandServerV4->isSane())
             {
@@ -1468,7 +1462,7 @@ ReproRunner::createCommandServer()
 
          if(mUseV6 && DnsUtil::isIpV6Address(*it))
          {
-            CommandServer* pCommandServerV6 = new CommandServer(*this, *it, commandPort, V6, webAdmin);
+            CommandServer* pCommandServerV6 = new CommandServer(*this, *it, commandPort, V6);
 
             if(pCommandServerV6->isSane())
             {
@@ -1488,7 +1482,7 @@ ReproRunner::createCommandServer()
    mProxyConfig->getConfigValue("CommandQueue", commandServerQueues);
    for(Data& brokerUrl : commandServerQueues)
    {
-      CommandServer* pCommandServerQueue = new CommandServer(*this, brokerUrl, false, webAdmin);
+      CommandServer* pCommandServerQueue = new CommandServer(*this, brokerUrl, false);
       if(pCommandServerQueue->isSane())
       {
          mCommandServerList.push_back(pCommandServerQueue);
@@ -1504,7 +1498,7 @@ ReproRunner::createCommandServer()
    mProxyConfig->getConfigValue("CommandEventTopic", commandServerTopics);
    for(Data& brokerUrl : commandServerTopics)
    {
-      CommandServer* pCommandServerTopic = new CommandServer(*this, brokerUrl, true, webAdmin);
+      CommandServer* pCommandServerTopic = new CommandServer(*this, brokerUrl, true);
       if(pCommandServerTopic->isSane())
       {
          mCommandServerList.push_back(pCommandServerTopic);

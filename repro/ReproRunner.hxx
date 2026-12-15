@@ -61,6 +61,7 @@ public:
    virtual void onReload();
 
    virtual Proxy* getProxy() { return mProxy; }
+   virtual WebAdmin* getWebAdmin() { return mWebAdminList.empty() ? 0 : mWebAdminList.front(); }  // 0 if disabled
 
    // External Stats handler
    virtual bool operator()(resip::StatisticsMessage &statsMessage);

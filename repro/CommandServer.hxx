@@ -18,7 +18,6 @@ class SipStack;
 namespace repro
 {
 class ReproRunner;
-class WebAdmin;
 
 class CommandServer: public XmlRpcHandler,
                      public resip::GetDnsCacheDumpHandler
@@ -27,10 +26,9 @@ public:
    CommandServer(ReproRunner& reproRunner,
                  resip::Data ipAddr,
                  int port, 
-                 resip::IpVersion version,
-                 WebAdmin* webAdmin);
+                 resip::IpVersion version);
 #ifdef BUILD_QPID_PROTON
-   CommandServer(ReproRunner& reproRunner, const resip::Data& brokerUrl, bool broadcast, WebAdmin* webAdmin);
+   CommandServer(ReproRunner& reproRunner, const resip::Data& brokerUrl, bool broadcast);
 #endif
    virtual ~CommandServer();
 
@@ -70,7 +68,6 @@ private:
    void xmlToMap(std::map<resip::Data, resip::Data>& m, std::set<resip::Data> keys, resip::XMLCursor& xml);
 
    ReproRunner& mReproRunner;
-   WebAdmin* mWebAdmin;
    resip::Mutex mStatisticsWaitersMutex;
    typedef std::list<std::pair<unsigned int, unsigned int> > StatisticsWaitersList;
    StatisticsWaitersList mStatisticsWaiters;
@@ -84,7 +81,7 @@ private:
  * The Vovida Software License, Version 1.0 
  * 
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
- * Copyright (c) 2010 SIP Spectrum, Inc.  All rights reserved.
+ * Copyright (c) 2010-2026 SIP Spectrum, Inc.  All rights reserved.
  * Copyright (c) 2022 Daniel Pocock https://danielpocock.com
  * Copyright (c) 2022 Software Freedom Institute LLC https://softwarefreedom.institute
  * 
