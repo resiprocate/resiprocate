@@ -156,11 +156,12 @@ inline int c99_snprintf(char* str, size_t size, const char* format, ...)
 #  define T_A 1
 #endif
 
-#if defined( TARGET_OS_IPHONE )
-// TARGET_OS_IPHONE can be 0 or 1, so must also check the value
-#if TARGET_OS_IPHONE
+// A write to a connection the peer has closed raises SIGPIPE, which kills a
+// process that does not ignore it.  SO_NOSIGPIPE turns that off for every write
+// on the socket, OpenSSL's included; macOS needs it as much as iOS.  Where
+// MSG_NOSIGNAL exists, TcpConnection and TlsConnection also send with it.
+#if defined(__APPLE__)
 #define REQUIRE_SO_NOSIGPIPE
-#endif
 #endif
 
 //typedef struct { unsigned char octet[16]; }  UInt128;

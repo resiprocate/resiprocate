@@ -12,6 +12,9 @@
 #include "rutil/DnsUtil.hxx"
 #include "rutil/Socket.hxx"
 
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
 #include <openssl/opensslv.h>
 #if !defined(LIBRESSL_VERSION_NUMBER)
 #include <openssl/e_os2.h>
@@ -23,11 +26,197 @@
 #include <openssl/pkcs7.h>
 #include <openssl/x509v3.h>
 #include <openssl/ssl.h>
+#include <openssl/bio.h>
 #endif
 
 using namespace resip;
 
 #define RESIPROCATE_SUBSYSTEM Subsystem::TRANSPORT
+
+#if defined(USE_SSL) && !defined(WIN32) && defined(MSG_NOSIGNAL)
+#define RESIP_NOSIGPIPE_BIO
+
+// OpenSSL's socket BIO writes with write(), which raises SIGPIPE when the peer
+// has closed the connection (the close_notify of SSL_shutdown() and every
+// SSL_write() end up there), and that kills an application that does not
+// ignore the signal.  Linux has no SO_NOSIGPIPE, so this socket BIO writes with
+// send() and MSG_NOSIGNAL.  (On Apple platforms SO_NOSIGPIPE covers it too.)
+// It does what OpenSSL's socket BIO (bss_sock.c) does otherwise.
+namespace
+{
+
+// The descriptor is kept in the BIO's data pointer, so creating the BIO
+// allocates nothing.  The BIO never closes it: the socket belongs to the
+// Connection, and only BIO_NOCLOSE is accepted.
+int
+bioFd(BIO* bio)
+{
+   return (int)(intptr_t)BIO_get_data(bio);
+}
+
+int
+noSigpipeBioCreate(BIO* bio)
+{
+   BIO_set_data(bio, 0);
+   BIO_set_init(bio, 0);
+   return 1;
+}
+
+int
+noSigpipeBioDestroy(BIO* bio)
+{
+   if (bio == 0)
+   {
+      return 0;
+   }
+   BIO_set_data(bio, 0);
+   BIO_set_init(bio, 0);
+   return 1;
+}
+
+int
+noSigpipeBioWrite(BIO* bio, const char* buf, int len)
+{
+   if (buf == 0 || !BIO_get_init(bio))
+   {
+      return 0;
+   }
+   errno = 0;
+   int ret = (int)::send(bioFd(bio), buf, (size_t)len, MSG_NOSIGNAL);
+   BIO_clear_retry_flags(bio);
+   if (ret <= 0 && BIO_sock_should_retry(ret))
+   {
+      BIO_set_retry_write(bio);
+   }
+   return ret;
+}
+
+int
+noSigpipeBioPuts(BIO* bio, const char* str)
+{
+   return noSigpipeBioWrite(bio, str, (int)strlen(str));
+}
+
+int
+noSigpipeBioRead(BIO* bio, char* buf, int len)
+{
+   if (buf == 0 || !BIO_get_init(bio))
+   {
+      return 0;
+   }
+   errno = 0;
+   int ret = (int)::recv(bioFd(bio), buf, (size_t)len, 0);
+   BIO_clear_retry_flags(bio);
+   if (ret <= 0)
+   {
+      if (BIO_sock_should_retry(ret))
+      {
+         BIO_set_retry_read(bio);
+      }
+#ifdef BIO_FLAGS_IN_EOF
+      else if (ret == 0)
+      {
+         BIO_set_flags(bio, BIO_FLAGS_IN_EOF);
+      }
+#endif
+   }
+   return ret;
+}
+
+long
+noSigpipeBioCtrl(BIO* bio, int cmd, long num, void* ptr)
+{
+   long ret = 1;
+   switch (cmd)
+   {
+      case BIO_C_SET_FD:
+         // As OpenSSL's: the descriptor is *ptr, the close flag is num (only
+         // BIO_NOCLOSE)
+         if (ptr == 0 || num != BIO_NOCLOSE)
+         {
+            return 0;
+         }
+         BIO_set_data(bio, (void*)(intptr_t)*static_cast<int*>(ptr));
+         BIO_set_init(bio, 1);
+         break;
+      case BIO_C_GET_FD:
+         if (BIO_get_init(bio))
+         {
+            if (ptr)
+            {
+               *static_cast<int*>(ptr) = bioFd(bio);
+            }
+            ret = bioFd(bio);
+         }
+         else
+         {
+            ret = -1;
+         }
+         break;
+      case BIO_CTRL_GET_CLOSE:
+         ret = BIO_NOCLOSE;
+         break;
+      case BIO_CTRL_DUP:
+      case BIO_CTRL_FLUSH:
+         break;
+#ifdef BIO_FLAGS_IN_EOF
+      case BIO_CTRL_EOF:
+         ret = BIO_test_flags(bio, BIO_FLAGS_IN_EOF) ? 1 : 0;
+         break;
+#endif
+      default:
+         ret = 0;
+         break;
+   }
+   return ret;
+}
+
+// Created once and never freed: it is used for as long as the process runs
+const BIO_METHOD*
+noSigpipeBioMethod()
+{
+   static BIO_METHOD* method = []() -> BIO_METHOD*
+   {
+      const int index = BIO_get_new_index();
+      if (index == -1)
+      {
+         return 0;
+      }
+      BIO_METHOD* m = BIO_meth_new(index | BIO_TYPE_SOURCE_SINK | BIO_TYPE_DESCRIPTOR, "resip socket");
+      if (m)
+      {
+         BIO_meth_set_write(m, noSigpipeBioWrite);
+         BIO_meth_set_read(m, noSigpipeBioRead);
+         BIO_meth_set_puts(m, noSigpipeBioPuts);
+         BIO_meth_set_ctrl(m, noSigpipeBioCtrl);
+         BIO_meth_set_create(m, noSigpipeBioCreate);
+         BIO_meth_set_destroy(m, noSigpipeBioDestroy);
+      }
+      return m;
+   }();
+   return method;
+}
+
+// Like BIO_new_socket(fd, BIO_NOCLOSE), without the SIGPIPE
+BIO*
+newNoSigpipeSocketBio(int fd)
+{
+   const BIO_METHOD* method = noSigpipeBioMethod();
+   if (method == 0)
+   {
+      return 0;
+   }
+   BIO* bio = BIO_new(method);
+   if (bio == 0)
+   {
+      return 0;
+   }
+   BIO_set_fd(bio, fd, BIO_NOCLOSE);
+   return bio;
+}
+
+}
+#endif
 
 #if defined(USE_SSL)
 // The peer's address and port, for log lines - ie: 192.0.2.1:5061 or [2001:db8::1]:5061
@@ -118,7 +307,11 @@ TlsConnection::TlsConnection(Transport* transport, const Tuple& tuple,
       SSL_set_verify(mSsl, verify_mode, 0);  // Modify verify flags, but leave callback same as set in Security.cxx
    }
 
+#if defined(RESIP_NOSIGPIPE_BIO)
+   mBio = newNoSigpipeSocketBio((int)fd);
+#else
    mBio = BIO_new_socket((int)fd, 0/*close flag*/);
+#endif
    if (!mBio)
    {
       throw Transport::Exception("Failed to create OpenSSL BIO for socket",
