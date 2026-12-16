@@ -3,6 +3,7 @@
 #include "resip/stack/TimerQueue.hxx"
 #include "resip/stack/TuSelector.hxx"
 #include "rutil/Fifo.hxx"
+#include "rutil/Timer.hxx"
 #include "rutil/TimeLimitFifo.hxx"
 #ifdef WIN32
 #include <io.h>
@@ -52,6 +53,7 @@ main()
    timer.add(Timer::TimerA, "fourth", 8000);
    assert(isNear(timer.msTillNextTimer(), 1000));
    timer.add(Timer::TimerA, "fifth", 16000);
+   const uint64_t fifthAdded = Timer::getTimeMs();
    assert(isNear(timer.msTillNextTimer(), 1000));
 
    cerr << timer;
@@ -101,8 +103,12 @@ main()
    assert(r.size() == 4);
 
 
-   cerr << "next timer will fire in " << timer.msTillNextTimer() << "ms" << endl;
-   assert(isNear(timer.msTillNextTimer(), 8000));
+   // Each sleep above can overshoot, and on a busy CI runner the 8 seconds of
+   // sleeps have overshot the margin: compare with the time actually left to
+   // the fifth timer rather than with 8000.
+   const int fifthLeft = 16000 - (int)(Timer::getTimeMs() - fifthAdded);
+   cerr << "next timer will fire in " << timer.msTillNextTimer() << "ms, expected " << fifthLeft << "ms" << endl;
+   assert(isNear(timer.msTillNextTimer(), fifthLeft));
 
    sleep(8);
    timer.process();

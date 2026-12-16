@@ -29,7 +29,9 @@ class LogThread : public ThreadIf
 
       void thread()
       {
+#ifdef LOG_ENABLE_THREAD_SETTING
          Log::setThreadSetting(mSetting);
+#endif
          int reval = Log::setThreadLocalLogger(mId);
          (void)reval;	// make gcc4 happy
 //         InfoLog(<< "setThreadLocalLogger(" << mId << ") returned " << reval);
@@ -164,6 +166,9 @@ main(int argc, char* argv[])
 
    sleep(2);
 
+   // Per-thread settings and service levels are compiled out where
+   // LOG_ENABLE_THREAD_SETTING is not defined (Apple, see Log.hxx)
+#ifdef LOG_ENABLE_THREAD_SETTING
    InfoLog(<<"Setting service 1 to INFO\n");
    Log::setServiceLevel(1, Log::Info);
    sleep(2);
@@ -179,6 +184,7 @@ main(int argc, char* argv[])
    InfoLog(<<"Setting service 1 to DEBUG\n");
    Log::setServiceLevel(1, Log::Debug);
    sleep(2);
+#endif
 
    DebugLog(<<"This should still not appear.");
    InfoLog(<<"This should still appear.");

@@ -105,10 +105,13 @@ main()
    // AF_INET6 socket and reads back, so an implementation using the IPv4 level
    // would return the class and look correct while marking nothing on the wire.
    // Windows refuses it there, and reads the traffic class back from it, so the
-   // decoy cannot be laid.
+   // decoy cannot be laid. macOS refuses it too (EINVAL); the decoy is checked
+   // only where it was laid.
 #ifndef WIN32
    int decoy = 96;
-   ::setsockopt(v6, IPPROTO_IP, IP_TOS, (const char *)&decoy, sizeof(decoy));
+   const bool decoyLaid =
+      ::setsockopt(v6, IPPROTO_IP, IP_TOS, (const char *)&decoy, sizeof(decoy)) == 0;
+   const int decoyError = decoyLaid ? 0 : getErrno();
 #endif
 
    if (carriesTclass(v6))
@@ -121,10 +124,18 @@ main()
       check(tclass, CS5_BYTE, "V6: wrote IPV6_TCLASS");
 
 #ifndef WIN32
-      int strayTos = 0;
-      socklen_t strayTosLen = sizeof(strayTos);
-      ::getsockopt(v6, IPPROTO_IP, IP_TOS, (char *)&strayTos, &strayTosLen);
-      check(strayTos == decoy, "V6: left the IPv4 level untouched");
+      if (decoyLaid)
+      {
+         int strayTos = 0;
+         socklen_t strayTosLen = sizeof(strayTos);
+         ::getsockopt(v6, IPPROTO_IP, IP_TOS, (char *)&strayTos, &strayTosLen);
+         check(strayTos == decoy, "V6: left the IPv4 level untouched");
+      }
+      else
+      {
+         cerr << "skip V6: IP_TOS cannot be set on an IPv6 socket here (error " << decoyError
+              << "), the IPv4 level is not checked" << endl;
+      }
 #endif
    }
 
