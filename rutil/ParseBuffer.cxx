@@ -168,8 +168,10 @@ ParseBuffer::skipLWS()
    State state = WS;
    while (mPosition < mEnd)
    {
+      const char* charStart = mPosition;
       char c = *mPosition++;
-      if (c == '\\')
+      // a backslash that ends the buffer quotes nothing, so it is not whitespace
+      if (c == '\\' && mPosition < mEnd)
       {
          // treat escaped CR and LF as space
          c = *mPosition++;
@@ -178,7 +180,7 @@ ParseBuffer::skipLWS()
             c = ' ';
          }
       }
-      switch (*mPosition++)
+      switch (c)
       {
          case ' ' :
          case '\t' : 
@@ -206,14 +208,7 @@ ParseBuffer::skipLWS()
          default : 
          {
             // terminating CRLF not skipped
-            if (state == LF)
-            {
-               mPosition -= 3;
-            }
-            else
-            {
-               mPosition--;
-            }
+            mPosition = (state == LF) ? charStart - 2 : charStart;
             return CurrentPosition(*this);
          }
       }

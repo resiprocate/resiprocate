@@ -224,6 +224,83 @@ main(int argc, char** argv)
       pb.skipChars("LISP");
    }
 
+   // skipLWS() examines the character it just read, so a run of linear
+   // whitespace is consumed one character at a time and a CRLF that ends the
+   // line is left where it is.
+   {
+      char buf[] = "  LISP";
+      ParseBuffer pb(buf, strlen(buf));
+      pb.skipLWS();
+      pb.skipChars("LISP");
+      pb.assertEof();
+   }
+
+   {
+      // CRLF followed by a space or tab is folding, so the run goes on
+      char buf[] = " \r\n\t LISP";
+      ParseBuffer pb(buf, strlen(buf));
+      pb.skipLWS();
+      pb.skipChars("LISP");
+      pb.assertEof();
+   }
+
+   {
+      // CRLF followed by anything else terminates the line
+      char buf[] = " \r\nLISP";
+      ParseBuffer pb(buf, strlen(buf));
+      pb.skipLWS();
+      pb.skipChars("\r\n");
+      pb.skipChars("LISP");
+      pb.assertEof();
+   }
+
+   {
+      // an escaped CR stands for a space, so the line does not end there
+      char buf[] = " \\\rLISP";
+      ParseBuffer pb(buf, strlen(buf));
+      pb.skipLWS();
+      pb.skipChars("LISP");
+      pb.assertEof();
+   }
+
+   // skipLWS() must stay inside the buffer when the whitespace runs to the end
+   // or an escape sits at the end of it.  Exact-size heap copies let
+   // AddressSanitizer catch any read past the end.
+   {
+      const char* inputs[] = { " ", "\t", "\r\n", " \t", "\\\r" };
+      for (const char* input : inputs)
+      {
+         const size_t len = strlen(input);
+         std::unique_ptr<char[]> buf(new char[len]);
+         memcpy(buf.get(), input, len);
+         ParseBuffer pb(buf.get(), len);
+         pb.skipLWS();
+         assert(pb.eof());
+      }
+   }
+
+   {
+      // a backslash quotes the character after it, so one with nothing after
+      // it is not whitespace and ends the run like any other character
+      struct Case { const char* input; size_t offset; };
+      const Case cases[] =
+      {
+         { "\\", 0 },
+         { " \\", 1 },
+         { " \\X", 1 },     // the quoted pair stops the run at the backslash
+         { " \r\n\\", 1 }   // the CRLF that ends the line is left in place
+      };
+      for (const Case& c : cases)
+      {
+         const size_t len = strlen(c.input);
+         std::unique_ptr<char[]> buf(new char[len]);
+         memcpy(buf.get(), c.input, len);
+         ParseBuffer pb(buf.get(), len);
+         pb.skipLWS();
+         assert(pb.position() == buf.get() + c.offset);
+      }
+   }
+
    {
       char buf[] = "123456789";
       ParseBuffer pb(buf, strlen(buf));
