@@ -40,17 +40,9 @@ TlsDestructorInitializer::TlsDestructorInitializer()
 {
    if (mInstanceCounter++ == 0)
    {
+      // Never deleted, as other threads can still be running at exit
       ThreadIf::mTlsDestructorsMutex = new Mutex();
       ThreadIf::mTlsDestructors = new ThreadIf::TlsDestructorMap;
-   }
-}
-TlsDestructorInitializer::~TlsDestructorInitializer()
-{
-   if (--mInstanceCounter == 0)
-   {
-      delete ThreadIf::mTlsDestructorsMutex;
-      ThreadIf::mTlsDestructors->clear();
-      delete ThreadIf::mTlsDestructors;
    }
 }
 #endif

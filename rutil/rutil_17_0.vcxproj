@@ -468,6 +468,7 @@
     <ClCompile Include="KeyValueStore.cxx" />
     <ClCompile Include="dns\LocalDns.cxx" />
     <ClCompile Include="Lock.cxx" />
+    <ClCompile Include="AsyncLogWriter.cxx" />
     <ClCompile Include="Log.cxx" />
     <ClCompile Include="MD5Stream.cxx" />
     <ClCompile Include="DigestStream.cxx" />
@@ -574,7 +575,9 @@
     <ClInclude Include="LinkedHashMap.hxx" />
     <ClInclude Include="dns\LocalDns.hxx" />
     <ClInclude Include="Lock.hxx" />
+    <ClInclude Include="AsyncLogWriter.hxx" />
     <ClInclude Include="Log.hxx" />
+    <ClInclude Include="NeverDestroyed.hxx" />
     <ClInclude Include="Logger.hxx" />
     <ClInclude Include="MediaConstants.hxx" />
     <ClInclude Include="MD5Stream.hxx" />

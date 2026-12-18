@@ -270,6 +270,9 @@ ServerProcess::daemonize()
    // forgets keeps running in the foreground instead of aborting.
    checkPosixProcessControl("Daemonize");
 #else
+   // So the parent's lines come before the child's
+   Log::flush();
+
    pid_t pid;
    if ((pid = fork()) < 0) 
    {

@@ -7,6 +7,7 @@
 #include <iostream>
 #include <fstream>
 #include <stdio.h>
+#include "rutil/AsyncLogWriter.hxx"
 #include "rutil/Data.hxx"
 #include "rutil/FileSystem.hxx"
 
@@ -19,6 +20,7 @@
 
 #include "rutil/Log.hxx"
 #include "rutil/Logger.hxx"
+#include "rutil/NeverDestroyed.hxx"
 #include "rutil/ParseBuffer.hxx"
 #include "rutil/ThreadIf.hxx"
 #include "rutil/Subsystem.hxx"
@@ -38,12 +40,30 @@
 using namespace resip;
 using namespace std;
 
-const Data Log::delim(" | ");
-Log::ThreadData Log::mDefaultLoggerData(0, Log::Cout, Log::Info, NULL, NULL);
-Data Log::mAppName;
-Data Log::mInstanceName;
-Data Log::mHostname;
-Data Log::mFqdn;
+// Other threads can still be logging while exit() destroys static objects.  Nothing is lost by not closing the log, since
+// each line is flushed when it is written.
+static NeverDestroyed<Data> delimStorage(" | ");
+const Data& Log::delim = delimStorage.mObject;
+
+/// Log's static objects of its protected types, see NeverDestroyed
+struct Log::Storage
+{
+   static NeverDestroyed<ThreadData> defaultLoggerData;
+   static NeverDestroyed<LocalLoggerMap> localLoggerMap;
+};
+NeverDestroyed<Log::ThreadData> Log::Storage::defaultLoggerData(0, Log::Cout, Log::Info, nullptr, nullptr);
+Log::ThreadData& Log::mDefaultLoggerData = Storage::defaultLoggerData.mObject;
+NeverDestroyed<Log::LocalLoggerMap> Log::Storage::localLoggerMap;
+Log::LocalLoggerMap& Log::mLocalLoggerMap = Storage::localLoggerMap.mObject;
+
+static NeverDestroyed<Data> appNameStorage;
+Data& Log::mAppName = appNameStorage.mObject;
+static NeverDestroyed<Data> instanceNameStorage;
+Data& Log::mInstanceName = instanceNameStorage.mObject;
+static NeverDestroyed<Data> hostnameStorage;
+Data& Log::mHostname = hostnameStorage.mObject;
+static NeverDestroyed<Data> fqdnStorage;
+Data& Log::mFqdn = fqdnStorage.mObject;
 #ifndef WIN32
 int Log::mSyslogFacility = LOG_DAEMON;
 #else
@@ -60,13 +80,15 @@ std::atomic<unsigned int> Log::touchCount{0};
 
 /// DEPRECATED! Left for backward compatibility - use localLoggers instead
 #ifdef LOG_ENABLE_THREAD_SETTING
-HashMap<ThreadIf::Id, std::pair<Log::ThreadSetting, bool> > Log::mThreadToLevel;
-HashMap<int, std::set<ThreadIf::Id> > Log::mServiceToThreads;
+static NeverDestroyed<HashMap<ThreadIf::Id, std::pair<Log::ThreadSetting, bool> > > threadToLevelStorage;
+HashMap<ThreadIf::Id, std::pair<Log::ThreadSetting, bool> >& Log::mThreadToLevel = threadToLevelStorage.mObject;
+static NeverDestroyed<HashMap<int, std::set<ThreadIf::Id> > > serviceToThreadsStorage;
+HashMap<int, std::set<ThreadIf::Id> >& Log::mServiceToThreads = serviceToThreadsStorage.mObject;
 ThreadIf::TlsKey* Log::mLevelKey;
 #endif
-HashMap<int, Log::Level> Log::mServiceToLevel;
+static NeverDestroyed<HashMap<int, Log::Level> > serviceToLevelStorage;
+HashMap<int, Log::Level>& Log::mServiceToLevel = serviceToLevelStorage.mObject;
 
-Log::LocalLoggerMap Log::mLocalLoggerMap;
 ThreadIf::TlsKey* Log::mLocalLoggerKey;
 
 const char
@@ -88,7 +110,8 @@ Log::mCEEPri[][32] = {      "",     "CRIT",  "CRIT",  "CRIT", "ERROR", "WARN",  
 const int
 Log::mSyslogPriority[] = { 0, LOG_CRIT, LOG_CRIT, LOG_CRIT, LOG_ERR, LOG_WARNING, LOG_NOTICE, LOG_INFO, LOG_DEBUG, LOG_DEBUG, LOG_ERR, 0 };
 
-Mutex Log::_mutex;
+static NeverDestroyed<Mutex> mutexStorage;
+Mutex& Log::_mutex = mutexStorage.mObject;
 
 extern "C"
 {
@@ -113,26 +136,16 @@ LogStaticInitializer::LogStaticInitializer()
 {
    if (mInstanceCounter++ == 0)
    {
+      // The keys are never deleted, as other threads can still be logging at exit
 #ifdef LOG_ENABLE_THREAD_SETTING
-         Log::mLevelKey = new ThreadIf::TlsKey;
+         static ThreadIf::TlsKey levelKey;
+         Log::mLevelKey = &levelKey;
          ThreadIf::tlsKeyCreate(*Log::mLevelKey, freeThreadSetting);
 #endif
 
-         Log::mLocalLoggerKey = new ThreadIf::TlsKey;
+         static ThreadIf::TlsKey localLoggerKey;
+         Log::mLocalLoggerKey = &localLoggerKey;
          ThreadIf::tlsKeyCreate(*Log::mLocalLoggerKey, freeLocalLogger);
-   }
-}
-LogStaticInitializer::~LogStaticInitializer()
-{
-   if (--mInstanceCounter == 0)
-   {
-#ifdef LOG_ENABLE_THREAD_SETTING
-      ThreadIf::tlsKeyDelete(*Log::mLevelKey);
-      delete Log::mLevelKey;
-#endif
-
-      ThreadIf::tlsKeyDelete(*Log::mLocalLoggerKey);
-      delete Log::mLocalLoggerKey;
    }
 }
 
@@ -272,6 +285,9 @@ Log::initialize(Type type, Level level, const Data& appName,
                 MessageStructure messageStructure,
                 const Data& instanceName)
 {
+   // Lines logged so far belong in the old log
+   flush();
+
    {
       Lock lock(_mutex);
       mDefaultLoggerData.reset();   
@@ -417,6 +433,10 @@ Log::initialize(const ConfigParse& configParse, const Data& appName, ExternalLog
 
    unsigned int loggingFileMaxLineCount = configParse.getConfigUnsignedLong("LogFileMaxLines", RESIP_LOG_MAX_LINE_COUNT_DEFAULT);
    Log::setMaxLineCount(loggingFileMaxLineCount);
+
+   // Last, so that the log file has been created (see droppingPrivileges) and the settings above are in effect
+   Log::setAsync(configParse.getConfigBool("LogAsync", false),
+                 configParse.getConfigUnsignedLong("LogAsyncQueueMaxBytes", AsyncMaxQueueBytesDefault));
 }
 
 void
@@ -965,6 +985,8 @@ Log::reset()
 void
 Log::droppingPrivileges(uid_t uid, pid_t pid)
 {
+   // The log file has to exist
+   flush();
    getLoggerData().droppingPrivileges(uid, pid);
 }
 #endif
@@ -1027,6 +1049,10 @@ int Log::LocalLoggerMap::reinitialize(Log::LocalLoggerId loggerId,
       std::cerr << "Log::LocalLoggerMap::remove(): Unknown local logger id=" << loggerId << std::endl;
       return 1;
    }
+   // Lines logged so far belong in the old log
+   Log::flush();
+   // Other threads may be writing to the stream
+   Lock writeLock(Log::_mutex);
    it->second.first->reset();
    it->second.first->set(type, level, logFileName, externalLogger, messageStructure);
    return 0;
@@ -1048,6 +1074,8 @@ int Log::LocalLoggerMap::remove(Log::LocalLoggerId loggerId)
       std::cerr << "Log::LocalLoggerMap::remove(): Use count is non-zero (" << it->second.second << ")!" << std::endl;
       return 2;
    }
+   // No thread uses this logger any more, but there may still be queued lines for it
+   Log::flush();
    delete it->second.first;  // delete ThreadData
    mLoggerInstancesMap.erase(it);
    return 0;
@@ -1181,22 +1209,119 @@ Log::Guard::~Guard()
       return;
    }
 
-   resip::Lock lock(resip::Log::_mutex);
-   // !dlb! implement VSDebugWindow as an external logger
-   if (logType == resip::Log::VSDebugWindow)
+   AsyncLogWriter* asyncWriter = AsyncLogWriter::instance();
+   if (asyncWriter)
    {
-      mData += "\r\n";
-      OutputToWin32DebugWindow(mData);
+      Data text;
+      if (mData.data() == mBuffer)
+      {
+         text = mData;  // Short enough to still be in our own buffer, so it has to be copied
+      }
+      else
+      {
+         text.takeBuf(mData);
+      }
+      if (asyncWriter->add(resip::Log::getLoggerData(), mLevel, text))
+      {
+         if (mLevel == resip::Log::Crit)
+         {
+            // The process may be about to end
+            asyncWriter->flush();
+         }
+         return;
+      }
+      mData.takeBuf(text);
    }
-   else 
+
+   resip::Lock lock(resip::Log::_mutex);
+   resip::Log::write(resip::Log::getLoggerData(), mLevel, mData, true);
+}
+
+void
+Log::write(ThreadData& logger, Level level, const Data& text, bool flush)
+{
+   const Type logType = logger.mType;
+
+   if (logType == OnlyExternal ||
+       logType == OnlyExternalNoHeaders)
+   {
+      // The logger was reinitialized after the line was logged
+      return;
+   }
+
+   // !dlb! implement VSDebugWindow as an external logger
+   if (logType == VSDebugWindow)
+   {
+      OutputToWin32DebugWindow(text + "\r\n");
+      return;
+   }
+
+   std::ostream& _instance = logger.Instance((int)text.size()+2);
+   if (logType == Syslog)
    {
       // endl is magic in syslog -- so put it here
-      std::ostream& _instance = Instance((int)mData.size()+2);
-      if (logType == resip::Log::Syslog)
-      {
-         _instance << mLevel;
-      }
-      _instance << mData << std::endl;  
+      _instance << level;
+      _instance << text << std::endl;
+   }
+   else if (flush)
+   {
+      _instance << text << std::endl;
+   }
+   else
+   {
+      _instance << text << '\n';
+   }
+}
+
+void
+Log::flushStream(ThreadData& logger)
+{
+   switch (logger.mType)
+   {
+      case Cout:
+         std::cout.flush();
+         break;
+      case Cerr:
+         std::cerr.flush();
+         break;
+      case File:
+         if (logger.mLogger)
+         {
+            logger.mLogger->flush();
+         }
+         break;
+      default:
+         break;   // Nothing is buffered
+   }
+}
+
+void
+Log::setAsync(bool enable, size_t maxQueueBytes, unsigned int highWaterPercent, unsigned int lowWaterPercent)
+{
+   AsyncLogWriter::setEnabled(enable, maxQueueBytes, highWaterPercent, lowWaterPercent);
+}
+
+bool
+Log::isAsync()
+{
+   AsyncLogWriter* writer = AsyncLogWriter::instance();
+   return writer && writer->enabled();
+}
+
+uint64_t
+Log::asyncDroppedCount()
+{
+   AsyncLogWriter* writer = AsyncLogWriter::instance();
+   return writer ? writer->droppedCount() : 0;
+}
+
+void
+Log::flush()
+{
+   AsyncLogWriter* writer = AsyncLogWriter::instance();
+   if (writer)
+   {
+      writer->flush();
    }
 }
 

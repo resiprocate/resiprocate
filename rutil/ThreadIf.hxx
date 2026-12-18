@@ -132,7 +132,6 @@ class ThreadIf
 class TlsDestructorInitializer {
 public:
    TlsDestructorInitializer();
-   ~TlsDestructorInitializer();
 protected:
    static unsigned int mInstanceCounter;
 };

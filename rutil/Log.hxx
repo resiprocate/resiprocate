@@ -39,6 +39,7 @@ extern "C"
 namespace resip
 {
 
+class AsyncLogWriter;
 class ExternalLogger;
 class Subsystem;
 
@@ -218,7 +219,8 @@ class Log
       /** @brief Return logging level for current thread.
       * If thread has no local logger attached, then return global logging level.
       */
-      static Level level() { Lock lock(_mutex); return getLoggerData().mLevel; }
+      // No lock, like isLogging(): _mutex can be held while writing to disk
+      static Level level() { return getLoggerData().mLevel; }
       /** Return logging level for given local logger. Use 0 to set global logging level. */
       static Level level(LocalLoggerId loggerId);
       static LocalLoggerId id() { Lock lock(_mutex); return getLoggerData().id(); }
@@ -281,14 +283,52 @@ class Log
       static bool isLogging(Log::Level level, const Subsystem&);
       static void OutputToWin32DebugWindow(const Data& result);      
       static void reset(); ///< Frees logger stream.  Locks a mutex: don't call it from a signal handler
+
+      enum
+      {
+         AsyncMaxQueueBytesDefault = 8000000,
+         AsyncHighWaterPercentDefault = 80,
+         AsyncLowWaterPercentDefault = 70
+      };
+
+      /** @brief Turns asynchronous logging on or off.  Default: off.
+      *
+      * When on, a thread that logs only formats its line and queues it, and a background thread does the writing and
+      * the log file roll over.  So a slow or stalled disk (or console, or syslog) doesn't hold up the threads that log.
+      * Applies to the global logger and to local loggers.
+      *
+      * - If more than maxQueueBytes are waiting to be written then lines are dropped, rather than blocking or using
+      *   more memory.  Lines below Warning are dropped once the queue is highWaterPercent full, and then until it is
+      *   down to lowWaterPercent, so the rest is kept for Warning and above.  The log has a line containing
+      *   "*** LOG GAP" in each place where lines were dropped, with how many.  See also asyncDroppedCount().
+      * - A thread that logs at Crit waits until its line has been written.  These are never dropped.
+      * - Queued lines are written by exit(), or a return from main().  They are lost in a crash, abort() or _exit().
+      * - An ExternalLogger is still called by the thread that logs, before the line is queued.
+      * - A forked child starts a background thread of its own when it first logs.
+      *
+      * Can be called at any time, but not from a signal handler.  Turning it off writes the queued lines first.
+      * Log::initialize(const ConfigParse&, ...) calls it with the LogAsync and LogAsyncQueueMaxBytes settings, and the
+      * default percentages.
+      */
+      static void setAsync(bool enable,
+                           size_t maxQueueBytes = AsyncMaxQueueBytesDefault,
+                           unsigned int highWaterPercent = AsyncHighWaterPercentDefault,
+                           unsigned int lowWaterPercent = AsyncLowWaterPercentDefault);
+      static bool isAsync();
+      /// Number of lines dropped so far because the queue was full.
+      static uint64_t asyncDroppedCount();
+      /** Waits until every line logged before this call has been written.  Returns immediately if logging isn't
+      * asynchronous.  Don't call it from a signal handler. */
+      static void flush();
 #ifndef WIN32
       static void droppingPrivileges(uid_t uid, pid_t pid);
 #endif
 
    protected:
-      static Mutex _mutex;
+      // The references are to objects that are never destroyed, as other threads can still be logging at exit
+      static Mutex& _mutex;
       static std::atomic<unsigned int> touchCount;
-      static const Data delim;
+      static const Data& delim;
 
       static unsigned int MaxLineCount;
       static unsigned int MaxByteCount;
@@ -353,6 +393,8 @@ class Log
             volatile bool mKeepAllLogFiles;
             volatile bool mKeepAllLogFilesSet;
 
+            friend class AsyncLogWriter;
+            friend class Log;
             friend class Guard;
             const LocalLoggerId mId;
             Type mType;
@@ -361,21 +403,27 @@ class Log
             unsigned int mLineCount;
       };
 
-      static ThreadData mDefaultLoggerData; ///< Default logger settings.
-      static Data mAppName;
-      static Data mHostname;
-      static Data mFqdn;
+      struct Storage;
+      static ThreadData& mDefaultLoggerData; ///< Default logger settings.
+      static Data& mAppName;
+      static Data& mHostname;
+      static Data& mFqdn;
       static int mSyslogFacility;
       static const char mDescriptions[][32];
       static const char mCEEPri[][32];
       static const int mSyslogPriority[];
-      static Data mInstanceName;
+      static Data& mInstanceName;
 
       static ThreadData &getLoggerData()
       {
          ThreadData* pData = static_cast<ThreadData*>(ThreadIf::tlsGetValue(*Log::mLocalLoggerKey));
          return pData?*pData:mDefaultLoggerData;
       }
+
+      /// Writes a formatted line.  Call with _mutex locked.  If flush is false then call flushStream() later.
+      static void write(ThreadData& logger, Level level, const Data& text, bool flush);
+      static void flushStream(ThreadData& logger);
+      friend class AsyncLogWriter;
 
       /// Thread Local logger settings storage
       class LocalLoggerMap
@@ -429,17 +477,17 @@ class Log
 
       friend void ::freeLocalLogger(void* pThreadData);
       friend class LogStaticInitializer;
-      static LocalLoggerMap mLocalLoggerMap;
+      static LocalLoggerMap& mLocalLoggerMap;
       static ThreadIf::TlsKey* mLocalLoggerKey;
 
 
       /// DEPRECATED! Left for backward compatibility - use localLoggers instead
 #ifdef LOG_ENABLE_THREAD_SETTING
-      static HashMap<ThreadIf::Id, std::pair<ThreadSetting, bool> > mThreadToLevel;
-      static HashMap<int, std::set<ThreadIf::Id> > mServiceToThreads;
+      static HashMap<ThreadIf::Id, std::pair<ThreadSetting, bool> >& mThreadToLevel;
+      static HashMap<int, std::set<ThreadIf::Id> >& mServiceToThreads;
       static ThreadIf::TlsKey* mLevelKey;
 #endif
-      static HashMap<int, Level> mServiceToLevel;
+      static HashMap<int, Level>& mServiceToLevel;
 };
 
 /** @brief Interface functor for external logging.
@@ -463,7 +511,6 @@ public:
 class LogStaticInitializer {
 public:
    LogStaticInitializer();
-   ~LogStaticInitializer();
 protected:
    static unsigned int mInstanceCounter;
     
@@ -486,6 +533,7 @@ static LogStaticInitializer _staticLogInit;
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000-2005.
  * 
  * Redistribution and use in source and binary forms, with or without

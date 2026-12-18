@@ -89,6 +89,8 @@ set(INCLUDES
    GenericIPAddress.hxx
    AbstractFifo.hxx
    AndroidLogger.hxx
+   AsyncLogWriter.hxx
+   NeverDestroyed.hxx
    ParseException.hxx
    BaseException.hxx
    DataException.hxx
@@ -108,6 +110,7 @@ set(INCLUDES
 add_library(rutil
    AbstractFifo.cxx
    AndroidLogger.cxx
+   AsyncLogWriter.cxx
    BaseException.cxx
    Coders.cxx
    ConfigParse.cxx

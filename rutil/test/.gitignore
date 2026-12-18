@@ -28,6 +28,8 @@
 /testParseBuffer
 /testRandomHex
 /testRandomThread
+/testLogAsync
+/asyncLog*.log*
 /testServerProcess
 /testServerProcess.log
 /testSHA1Stream
