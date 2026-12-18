@@ -45,6 +45,9 @@ class Subsystem
       static Subsystem PYTHON;
       static Subsystem SDP;
       static Subsystem SIP;    // SIP Stack / Parser
+      /// For logging each SIP message sent and received, see Transport::SipMessageLoggingHandler.  An application that
+      /// does this can give it a level of its own (Log::setLevel), so that it doesn't depend on the other log levels.
+      static Subsystem SIPMESSAGES;
       static Subsystem TEST;   
       static Subsystem TRANSACTION;
       static Subsystem TRANSPORT;
@@ -99,6 +102,7 @@ class Subsystem : public resip::Subsystem
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000-2005
  * 
  * Redistribution and use in source and binary forms, with or without

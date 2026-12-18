@@ -127,21 +127,21 @@ public:
    virtual ~ReproSipMessageLoggingHandler(){}
    virtual void outboundMessage(const Tuple &source, const Tuple &destination, const SipMessage &msg)
    {
-       InfoLog(<< "\r\n*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*\r\n"
+       GenericLog(Subsystem::SIPMESSAGES, Log::Info, << "\r\n*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*\r\n"
                << "OUTBOUND: Src=" << source << ", Dst=" << destination << "\r\n\r\n"
                << msg
                << "*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*");
    }
    virtual void outboundRetransmit(const Tuple &source, const Tuple &destination, const SendData &data)
    {
-       InfoLog(<< "\r\n*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*\r\n"
+       GenericLog(Subsystem::SIPMESSAGES, Log::Info, << "\r\n*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*\r\n"
                << "OUTBOUND(retransmit): Src=" << source << ", Dst=" << destination << "\r\n\r\n"
                << data.data
                << "*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*");
    }
    virtual void inboundMessage(const Tuple& source, const Tuple& destination, const SipMessage &msg)
    {
-       InfoLog(<< "\r\n*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*\r\n"
+       GenericLog(Subsystem::SIPMESSAGES, Log::Info, << "\r\n*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*v*\r\n"
                << "INBOUND: Src=" << source << ", Dst=" << destination << "\r\n\r\n"
                << msg
                << "*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*^*");
@@ -748,6 +748,8 @@ ReproRunner::createSipStack()
    }
    else if(mProxyConfig->getConfigBool("EnableSipMessageLogging", false))
    {
+       // Log SIP messages whatever LogLevel is
+       Log::setLevel(Log::Info, Subsystem::SIPMESSAGES);
        mSipStack->addTransportSipMessageLoggingHandler(std::make_shared<ReproSipMessageLoggingHandler>());
    }
 
