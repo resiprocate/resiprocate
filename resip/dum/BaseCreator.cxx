@@ -127,14 +127,16 @@ BaseCreator::makeInitialRequest(const NameAddr& target, const NameAddr& from, Me
          contact.param(p_Instance) = instanceId;
       }
       mLastRequest->header(h_Contacts).push_front(contact);
+   }
 
-      if (method != REGISTER)
+   // RFC 3608: the Service-Route applies to the requests we originate, whatever
+   // Contact they carry, but not to REGISTER.
+   if (method != REGISTER)
+   {
+      const NameAddrs& sRoute = mUserProfile->getServiceRoute();
+      if (!sRoute.empty())
       {
-         const NameAddrs& sRoute = mUserProfile->getServiceRoute();
-         if (!sRoute.empty())
-         {
-            mLastRequest->header(h_Routes) = sRoute;
-         }
+         mLastRequest->header(h_Routes) = sRoute;
       }
    }
 
@@ -162,6 +164,7 @@ BaseCreator::makeInitialRequest(const NameAddr& target, const NameAddr& from, Me
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

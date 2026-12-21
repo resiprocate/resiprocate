@@ -54,6 +54,7 @@ test(testPubDocument testPubDocument.cxx)
 test(testRedirectManager testRedirectManager.cxx)
 test(testUrnContact testUrnContact.cxx)
 test(testOptionsContact testOptionsContact.cxx)
+test(testRegisterContacts testRegisterContacts.cxx)
 #test(testSMIMEInvite testSMIMEInvite.cxx)   #deprecated
 #test(testSMIMEMessage testSMIMEMessage.cxx) #deprecated
 

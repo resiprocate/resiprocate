@@ -1223,12 +1223,22 @@ TransportSelector::transmit(SipMessage* msg, Tuple& target, SendData* sendData)
          // the callOutboundDecorators() callback. (Or, at the very least,
          // we should allow this code to be turned off through configuration.
          // There are plenty of cases where this stuff is not at all necessary.)
-         // There is a contact header and it contains exactly one entry
-         if (msg->exists(h_Contacts) && msg->header(h_Contacts).size()==1)
+         // Fill out the Contacts that have no host.  A REGISTER may carry several.
+         if (msg->exists(h_Contacts))
          {
+            const bool singleContact = msg->header(h_Contacts).size() == 1;
             for (NameAddrs::iterator i=msg->header(h_Contacts).begin(); i != msg->header(h_Contacts).end(); i++)
             {
                const NameAddr& c_contact = *i;
+               // In a list, leave alone anything that is not a sip: or sips: URI
+               // (e.g. a tel: URI has no host to fill in).
+               if (!singleContact &&
+                   (!c_contact.isWellFormed() ||
+                    !(isEqualNoCase(c_contact.uri().scheme(), Symbols::Sip) ||
+                      isEqualNoCase(c_contact.uri().scheme(), Symbols::Sips))))
+               {
+                  continue;
+               }
                NameAddr& contact = *i;
                // No host specified, so use the ip address and port of the
                // transport used. Otherwise, leave it as is.
