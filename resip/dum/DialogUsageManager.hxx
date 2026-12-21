@@ -213,8 +213,9 @@ class DialogUsageManager : public HandleManager, public TransactionUser
                                                        const Contents* initialOffer, AppDialogSet* = nullptr);
       std::shared_ptr<SipMessage> makeInviteSessionFromRefer(const SipMessage& refer, const std::shared_ptr<UserProfile>& userProfile,
                                                        const Contents* initialOffer, AppDialogSet* appDs = nullptr);
+      // level has no default here, so that a three argument call selects the overload above
       std::shared_ptr<SipMessage> makeInviteSessionFromRefer(const SipMessage& refer, ServerSubscriptionHandle,
-                                                       const Contents* initialOffer, EncryptionLevel level = None, const Contents* alternative = nullptr, AppDialogSet* = nullptr);
+                                                       const Contents* initialOffer, EncryptionLevel level, const Contents* alternative = nullptr, AppDialogSet* = nullptr);
       std::shared_ptr<SipMessage> makeInviteSessionFromRefer(const SipMessage& refer, const std::shared_ptr<UserProfile>& userProfile, ServerSubscriptionHandle,
                                                        const Contents* initialOffer, EncryptionLevel level = None, const Contents* alternative = nullptr, AppDialogSet* = nullptr);
       
