@@ -264,9 +264,20 @@ Uri::isEnumSearchable() const
    checkParsed();
    int digits = 0;
 
-   if(mScheme != Symbols::Tel)
+   // RFC 3824 section 3: a tel URI, or a SIP URI whose user part is a
+   // telephone number (marked with user=phone, RFC 3261 section 19.1.6),
+   // can be looked up with ENUM.
+   if(mScheme == Symbols::Sip || mScheme == Symbols::Sips)
    {
-      StackLog(<< "not a tel Uri");
+      if(!exists(p_user) || !isEqualNoCase(param(p_user), Symbols::Phone))
+      {
+         StackLog(<< "sip Uri does not have user=phone");
+         return false;
+      }
+   }
+   else if(mScheme != Symbols::Tel)
+   {
+      StackLog(<< "not a tel, sip or sips Uri");
       return false;
    }
 

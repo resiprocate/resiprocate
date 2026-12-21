@@ -276,7 +276,10 @@ DnsResult::lookupInternalWithEnum(const Uri& uri)
    }
    if (!mDnsStub.getEnumSuffixes().empty() && 
        uri.isEnumSearchable() &&
-       mDnsStub.getEnumDomains().find(uri.host()) != mDnsStub.getEnumDomains().end())
+       // A tel: URI has no host, so it is always searched; a sip: or sips:
+       // URI is searched only when its domain is a configured ENUM domain.
+       (uri.scheme() == Symbols::Tel ||
+        mDnsStub.getEnumDomains().find(uri.host()) != mDnsStub.getEnumDomains().end()))
    {
       mInputUri = uri;
       int order = 0;
@@ -1504,6 +1507,7 @@ resip::operator<<(EncodeStream& strm, const resip::DnsResult::SRV& srv)
 /* ====================================================================
  * The Vovida Software License, Version 1.0 
  * 
+ * Copyright (c) 2026, SIP Spectrum, Inc. https://www.sipspectrum.com
  * Copyright (c) 2000 Vovida Networks, Inc.  All rights reserved.
  * 
  * Redistribution and use in source and binary forms, with or without

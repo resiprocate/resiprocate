@@ -974,7 +974,8 @@ class SipStack : public FdSetIOObserver
           @brief Specify which enum domains will be searched when sending
           
           @details Specify which enum domains will be searched when sending to URIs that
-          return true to Uri::isEnumSearchable(). An enum query will be done for
+          return true to Uri::isEnumSearchable(): tel: URIs, and sip:/sips: URIs
+          with user=phone whose domain is listed in setEnumDomains(). An enum query will be done for
           each suffix in parallel.
           
           @ingroup resip_config

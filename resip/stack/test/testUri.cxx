@@ -269,6 +269,27 @@ main(int argc, char* argv[])
    }
 
    {
+      // ENUM (RFC 3824): tel: URIs, and sip:/sips: URIs with user=phone and
+      // an E.164 user, are searchable
+      assert(Uri("tel:+14155551212").isEnumSearchable());
+      assert(Uri("sip:+14155551212@enum.test;user=phone").isEnumSearchable());
+      assert(Uri("sips:+14155551212@enum.test;user=phone").isEnumSearchable());
+      assert(Uri("sip:+14155551212@enum.test;user=PHONE").isEnumSearchable());
+      assert(!Uri("sip:+14155551212@enum.test").isEnumSearchable());
+      assert(!Uri("sip:+14155551212@enum.test;user=ip").isEnumSearchable());
+      assert(!Uri("sip:14155551212@enum.test;user=phone").isEnumSearchable());
+      assert(!Uri("sip:alice@enum.test;user=phone").isEnumSearchable());
+      assert(!Uri("sip:+1415555121234567@enum.test;user=phone").isEnumSearchable());
+
+      std::vector<Data> suffixes;
+      suffixes.push_back("e164.arpa");
+      std::vector<Data> lookups = Uri("sip:+14155551212@enum.test;user=phone").getEnumLookups(suffixes);
+      assert(lookups.size() == 1);
+      assert(lookups[0] == "2.1.2.1.5.5.5.5.1.4.1.e164.arpa");
+      assert(Uri("tel:+14155551212").getEnumLookups(suffixes) == lookups);
+   }
+
+   {
       Uri tel("tel:+358-555-1234567;pOstd=pP2;isUb=1411");
       Uri sip(Uri::fromTel(tel, Uri("sip:company.com")));
 
