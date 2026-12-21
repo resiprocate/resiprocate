@@ -31,15 +31,29 @@ ExtendedDomainMatcher::isMyDomain(const Data& domain) const
    Data _domain(domain);
    _domain.lowercase();
 
+   // Compare the domain itself, and then what is left of it after each of its
+   // labels.  An entry only identifies a domain where a label starts, so
+   // example.org in the list covers example.org and its subdomains, and not
+   // x.notexample.org.  An entry written with a leading dot still matches the
+   // subdomains it matched before.
    static const Data dot(".");
-   Data::size_type i = 0;
-   for(i = _domain.find(dot, i); i < _domain.size() && i != Data::npos; i++)
+   for (Data::size_type i = 0; i < _domain.size(); )
    {
-      Data _search = _domain.substr(i);
-      if (mDomainSuffixList.find(_search) != mDomainSuffixList.end())
+      if (mDomainSuffixList.find(_domain.substr(i)) != mDomainSuffixList.end())
       {
          return true;
       }
+      const Data::size_type dotPos = _domain.find(dot, i);
+      if (dotPos == Data::npos)
+      {
+         break;
+      }
+      if (dotPos != i &&
+          mDomainSuffixList.find(_domain.substr(dotPos)) != mDomainSuffixList.end())
+      {
+         return true;
+      }
+      i = dotPos + 1;
    }
    return false;
 }
