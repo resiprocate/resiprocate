@@ -378,21 +378,23 @@ testLowWaterMark(unsigned int highWaterPercent, unsigned int lowWaterPercent)
    }
    --kept;
 
-   // A larger queue, so that what is queued is now just above the low water mark: still dropped
+   // A larger queue, so that what is queued is now just above the low water mark: still dropped.  setAsync() logs a line
+   // of its own at Info, which is dropped or kept like any other.
    Log::setAsync(true, maxBytes * highWaterPercent / (lowWaterPercent + 2), highWaterPercent, lowWaterPercent);
    InfoLog(<< "still dropped");
-   check(Log::asyncDroppedCount() - droppedBefore == 2, "the line should have been dropped");
+   check(Log::asyncDroppedCount() - droppedBefore == 3, "the lines should have been dropped");
    // Just below it
    Log::setAsync(true, maxBytes * highWaterPercent / (lowWaterPercent - 2), highWaterPercent, lowWaterPercent);
    InfoLog(<< "kept again");
-   check(Log::asyncDroppedCount() - droppedBefore == 2, "the line should have been kept");
+   check(Log::asyncDroppedCount() - droppedBefore == 3, "the lines should have been kept");
 
    out.mBuffer.resume();
    Log::flush();
    const vector<string> lines = out.mBuffer.lines();
    checkSequence(lines, "info line", kept);
    check(countLines(lines, "still dropped") == 0, "a dropped line is in the log");
-   check(lines.size() >= 2 && lines[lines.size() - 2].find("LOG GAP: 2 lines dropped here") != string::npos,
+   // Followed by the line from setAsync(), then "kept again"
+   check(lines.size() >= 3 && lines[lines.size() - 3].find("LOG GAP: 3 lines dropped here") != string::npos,
          "the gap should be one");
    check(lines.back().find("kept again") != string::npos, "the last line is missing");
 }
