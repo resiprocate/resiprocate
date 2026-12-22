@@ -774,7 +774,6 @@ TransportSelector::findTransportByVia(SipMessage* msg, const Tuple& target, Tupl
    return trans;
 }
 
-#if !defined(WIN32) || defined(NO_IPHLPAPI)
 Tuple
 TransportSelector::lookupRouteSource(const Tuple& target) const
 {
@@ -877,7 +876,6 @@ TransportSelector::lookupRouteSource(const Tuple& target) const
 
    return source;
 }
-#endif
 
 Tuple
 TransportSelector::determineSourceInterface(SipMessage* msg, const Tuple& target) const
@@ -892,15 +890,33 @@ TransportSelector::determineSourceInterface(SipMessage* msg, const Tuple& target
    {
       Tuple source(target);
 #if defined(WIN32) && !defined(NO_IPHLPAPI)
+      // Try the connected UDP technique first: it is a couple of cheap
+      // socket calls, while the IP Helper query below takes milliseconds.
+      // If it fails or gives a wildcard address, fall back to IP Helper.
+      bool resolved = false;
       try
       {
-         GenericIPAddress addr = WinCompat::determineSourceInterface(target.toGenericIPAddress());
-         source.setSockaddr(addr);
+         source = lookupRouteSource(target);
+         resolved = !source.isAnyInterface();
       }
-      catch (WinCompat::Exception& ex)
+      catch (Transport::Exception&)
       {
-         ErrLog (<< "Can't find source interface to use: " << ex);
-         throw Transport::Exception("Can't find source interface", __FILE__, __LINE__);
+         // fall back to IP Helper
+      }
+
+      if (!resolved)
+      {
+         source = target;
+         try
+         {
+            GenericIPAddress addr = WinCompat::determineSourceInterface(target.toGenericIPAddress());
+            source.setSockaddr(addr);
+         }
+         catch (WinCompat::Exception& ex)
+         {
+            ErrLog (<< "Can't find source interface to use: " << ex);
+            throw Transport::Exception("Can't find source interface", __FILE__, __LINE__);
+         }
       }
 #else
       // !kh!

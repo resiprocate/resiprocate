@@ -1299,6 +1299,13 @@ void
 Log::setAsync(bool enable, size_t maxQueueBytes, unsigned int highWaterPercent, unsigned int lowWaterPercent)
 {
    AsyncLogWriter::setEnabled(enable, maxQueueBytes, highWaterPercent, lowWaterPercent);
+
+   if (isAsync())
+   {
+      GenericLog(resip::Subsystem::NONE,
+                 resip::Log::Info,
+                 << "async logging enabled max-queue-bytes=" << maxQueueBytes);
+   }
 }
 
 bool
