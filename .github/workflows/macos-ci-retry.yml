@@ -1,0 +1,49 @@
+name: macOS-CI retry
+
+# GitHub cancels a job that no hosted runner picks up within 15 minutes, which
+# happens when Apple silicon runners are short.  None of the job's steps run, so
+# it can't retry itself: this re-runs it from outside.  A job that did start and
+# failed is left alone.
+#
+# GitHub only runs workflow_run workflows from the default branch.
+on:
+  workflow_run:
+    workflows: [macOS-CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    # Three attempts in all
+    if: >
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run if the job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          never_started=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length')
+          if [ "$never_started" -eq 0 ]; then
+            echo "The job ran, so its failure stands"
+            exit 0
+          fi
+
+          # Re-running an old run would cancel a newer one, as they share a
+          # concurrency group
+          newest=$(gh api --method GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$BRANCH" -F per_page=1 --jq '.workflow_runs[0].id')
+          if [ "$newest" != "$RUN_ID" ]; then
+            echo "A newer run of this branch exists"
+            exit 0
+          fi
+
+          gh run rerun "$RUN_ID" --failed
