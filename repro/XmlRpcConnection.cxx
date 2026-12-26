@@ -33,7 +33,8 @@ XmlRpcConnectionBase::~XmlRpcConnectionBase()
 
 XmlRpcSocketConnection::XmlRpcSocketConnection(XmlRpcSocketServer& server, resip::Socket sock):
    XmlRpcConnectionBase(server),
-   mSock(sock)
+   mSock(sock),
+   mStartChecked(false)
 {
    resip_assert(mSock > 0);
 }
@@ -124,7 +125,27 @@ XmlRpcSocketConnection::processSomeReads()
    //DebugLog (<< "XmlRpcSocketConnection::processSomeReads: read=" << bytesRead);
 
    mRxBuffer += Data( buf, bytesRead );
-   
+
+   if (!mStartChecked)
+   {
+      // Our clients start with an XML tag.  Anything else on a new connection
+      // is another protocol, most likely HTTP: a web page can make the browser
+      // of someone who has access to this port send a POST here, and
+      // tryParse() would skip the HTTP header and run the messages in the body.
+      ParseBuffer pb(mRxBuffer);
+      pb.skipWhitespace();
+      if (!pb.eof())
+      {
+         if (*pb.position() != '<')
+         {
+            WarningLog (<< "XmlRpcSocketConnection::processSomeReads: data received is not an XML message, closing connection "
+                        << (int)mSock);
+            return false;
+         }
+         mStartChecked = true;
+      }
+   }
+
    while(tryParse());
    
    return true;
