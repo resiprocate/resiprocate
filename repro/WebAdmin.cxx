@@ -466,6 +466,18 @@ WebAdmin::buildPage( const Data& method,
       return;
    }
       
+   // Only a POST may change anything.  A browser sends a GET, with the credentials of the user, for
+   // any link or image in a page of another web site; HttpConnection refuses a POST from there.
+   // These three pages use the key in the URI to fill in a form.
+   const bool changesNothing = pb.eof() ? (pageName != Data("restart.html") && pageName != Data("reloadcerts.html")) :
+                                          (pageName == Data("editUser.html") || pageName == Data("editFilter.html") ||
+                                           pageName == Data("editRoute.html"));
+   if ( method != "POST" && !changesNothing )
+   {
+      setPage( resip::Data::Empty, pageNumber, 405 );
+      return;
+   }
+
    // parse any URI tags from form entry
    mRemoveSet.clear();
    mHttpParams.clear();
@@ -591,7 +603,7 @@ WebAdmin::buildDomainsSubPage(DataStream& s)
       "     <h2>Domains</h2>" << endl <<
       "     <p>Requests addressed to these domains are treated as locally served, rather than" << endl <<
       "     being proxied onwards to another host.</p>" << endl <<
-      "     <form id=\"domainForm\" method=\"get\" action=\"domains.html\" name=\"domainForm\">" << endl <<
+      "     <form id=\"domainForm\" method=\"post\" action=\"domains.html\" name=\"domainForm\">" << endl <<
       "        <table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl <<
       "          <tr>" << endl <<
       "            <td align=\"right\">New Domain:</td>" << endl <<
@@ -679,7 +691,7 @@ WebAdmin::buildAclsSubPage(DataStream& s)
       "  IPv6 reference    [::341:0:23:4bb:0011:2435:abcd]" << endl <<
       "  IPv6 ref + mask   [::341:0:23:4bb:0011:2435:abcd]/64</pre>" << endl <<
       "     </div>" << endl <<
-      "      <form id=\"aclsForm\" method=\"get\" action=\"acls.html\" name=\"aclsForm\">" << endl <<
+      "      <form id=\"aclsForm\" method=\"post\" action=\"acls.html\" name=\"aclsForm\">" << endl <<
       "        <table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl <<
       "          <tr>" << endl <<
       "            <td align=\"right\">Host or IP:</td>" << endl <<
@@ -780,7 +792,7 @@ WebAdmin::buildAddUserSubPage(DataStream& s)
          "  <p>Full Name and Email are recorded for display purposes only.  They are not used" << endl <<
          "  for authentication, routing, or as a SIP identity.</p>" << endl <<
          "</div>" << endl <<
-         "<form id=\"addUserForm\" action=\"addUser.html\"  method=\"get\" name=\"addUserForm\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
+         "<form id=\"addUserForm\" action=\"addUser.html\"  method=\"post\" name=\"addUserForm\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
          "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl << 
          "<tr>" << endl << 
          "  <td align=\"right\" valign=\"middle\">User Name:</td>" << endl << 
@@ -865,7 +877,7 @@ WebAdmin::buildEditUserSubPage(DataStream& s)
            "</div>" << endl;
       
       s << 
-         "<form id=\"editUserForm\" action=\"showUsers.html\"  method=\"get\" name=\"editUserForm\" enctype=\"application/x-www-form-urlencoded\">" << endl << 
+         "<form id=\"editUserForm\" action=\"showUsers.html\"  method=\"post\" name=\"editUserForm\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
          "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl << 
          "<input type=\"hidden\" name=\"key\" value=\"" << key << "\"/>" << endl << 
          "<tr>" << endl << 
@@ -1005,7 +1017,7 @@ WebAdmin::buildShowUsersSubPage(DataStream& s)
    
    s << 
       "<h2>Users</h2>" << endl <<
-      "<form id=\"showUsers\" method=\"get\" action=\"showUsers.html\" name=\"showUsers\" enctype=\"application/x-www-form-urlencoded\">" << endl << 
+      "<form id=\"showUsers\" method=\"post\" action=\"showUsers.html\" name=\"showUsers\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       "<table" REPRO_BORDERED_TABLE_PROPS ">" << endl <<
       "<thead><tr>" << endl <<
       "  <td>User@Domain</td>" << endl <<
@@ -1116,7 +1128,7 @@ WebAdmin::buildAddFilterSubPage(DataStream& s)
 #endif
       "</pre>" << endl <<
       "</div>" << endl <<
-      "<form id=\"addFilterForm\" method=\"get\" action=\"addFilter.html\" name=\"addFilterForm\">" << endl <<
+      "<form id=\"addFilterForm\" method=\"post\" action=\"addFilter.html\" name=\"addFilterForm\">" << endl <<
       "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl <<
 
       "<tr>" << endl << 
@@ -1202,7 +1214,7 @@ WebAdmin::buildEditFilterSubPage(DataStream& s)
                                                << rec.mCondition2Header << "=" << rec.mCondition2Regex << "</p>" << endl;
 
       s << 
-      "<form id=\"editFilterForm\" method=\"get\" action=\"showFilters.html\" name=\"editFilterForm\">" << endl << 
+      "<form id=\"editFilterForm\" method=\"post\" action=\"showFilters.html\" name=\"editFilterForm\">" << endl <<
       "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl << 
       "<input type=\"hidden\" name=\"key\" value=\"" << key << "\"/>" << endl << 
       "<tr>" << endl << 
@@ -1338,7 +1350,7 @@ WebAdmin::buildShowFiltersSubPage(DataStream& s)
 
    s <<
       "<h2>Request Filters</h2>" << endl <<
-      "<form id=\"showFilters\" action=\"showFilters.html\" method=\"get\" name=\"showFilters\" enctype=\"application/x-www-form-urlencoded\">" << endl << 
+      "<form id=\"showFilters\" action=\"showFilters.html\" method=\"post\" name=\"showFilters\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       // "            <button name=\"removeAllRoute\" value=\"\" type=\"submit\">Remove All</button>" << endl << 
       "<table" REPRO_BORDERED_TABLE_PROPS ">" << endl << 
       "<thead><tr>" << endl << 
@@ -1402,7 +1414,7 @@ WebAdmin::buildShowFiltersSubPage(DataStream& s)
 
    s << 
       "<h3>Test Filters</h3>" << endl <<
-      "<form id=\"testFilter\" action=\"showFilters.html\" method=\"get\" name=\"testFilter\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
+      "<form id=\"testFilter\" action=\"showFilters.html\" method=\"post\" name=\"testFilter\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl << 
       "<tr>" << endl << 
       "  <td align=\"right\">Condition 1 Header:</td>" << endl << 
@@ -1488,7 +1500,7 @@ WebAdmin::buildAddRouteSubPage(DataStream& s)
       "  <pre>URI:         ^sip:([0-9]+)@example\\.com" << endl <<
       "Destination: sip:$1@gateway.example.com</pre>" << endl <<
       "</div>" << endl <<
-      "<form id=\"addRouteForm\" method=\"get\" action=\"addRoute.html\" name=\"addRouteForm\">" << endl <<
+      "<form id=\"addRouteForm\" method=\"post\" action=\"addRoute.html\" name=\"addRouteForm\">" << endl <<
       "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl <<
 
       "<tr>" << endl << 
@@ -1545,7 +1557,7 @@ WebAdmin::buildEditRouteSubPage(DataStream& s)
           "<p>Editing Record with matching pattern: " << rec.mMatchingPattern << "</p>" << endl;      
 
       s << 
-      "<form id=\"editRouteForm\" method=\"get\" action=\"showRoutes.html\" name=\"editRouteForm\">" << endl << 
+      "<form id=\"editRouteForm\" method=\"post\" action=\"showRoutes.html\" name=\"editRouteForm\">" << endl <<
       "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl << 
       "<input type=\"hidden\" name=\"key\" value=\"" << key << "\"/>" << endl << 
       "<tr>" << endl << 
@@ -1643,7 +1655,7 @@ WebAdmin::buildShowRoutesSubPage(DataStream& s)
 
    s <<
       "<h2>Routes</h2>" << endl <<
-      "<form id=\"showRoutes\" action=\"showRoutes.html\" method=\"get\" name=\"showRoutes\" enctype=\"application/x-www-form-urlencoded\">" << endl << 
+      "<form id=\"showRoutes\" action=\"showRoutes.html\" method=\"post\" name=\"showRoutes\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       // "            <button name=\"removeAllRoute\" value=\"\" type=\"submit\">Remove All</button>" << endl << 
       "<table" REPRO_BORDERED_TABLE_PROPS ">" << endl << 
       "<thead><tr>" << endl << 
@@ -1718,7 +1730,7 @@ WebAdmin::buildShowRoutesSubPage(DataStream& s)
    
    s << 
       "<h3>Test Routes</h3>" << endl <<
-      "<form id=\"testRoute\" action=\"showRoutes.html\" method=\"get\" name=\"testRoute\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
+      "<form id=\"testRoute\" action=\"showRoutes.html\" method=\"post\" name=\"testRoute\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       "<table" REPRO_BORDERLESS_TABLE_PROPS ">" << endl << 
       "<tr>" << endl << 
       " <td align=\"right\">Input:</td>" << endl << 
@@ -1878,7 +1890,7 @@ WebAdmin::buildRegistrationsSubPage(DataStream& s)
    
    s << 
       "<h2>Registrations</h2>" << endl <<
-       "<form id=\"showReg\" method=\"get\" action=\"registrations.html\" name=\"showReg\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
+       "<form id=\"showReg\" method=\"post\" action=\"registrations.html\" name=\"showReg\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       //"<button name=\"removeAllReg\" value=\"\" type=\"button\">Remove All</button>" << endl <<
       //"<hr/>" << endl <<
 
@@ -2048,7 +2060,7 @@ WebAdmin::buildPublicationsSubPage(DataStream& s)
 
    s <<
       "<h2>Publications</h2>" << endl <<
-      "<form id=\"showPub\" method=\"get\" action=\"publications.html\" name=\"showPub\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
+      "<form id=\"showPub\" method=\"post\" action=\"publications.html\" name=\"showPub\" enctype=\"application/x-www-form-urlencoded\">" << endl <<
       "<div class=space>" << endl <<
       "</div>" << endl <<
 
@@ -2141,7 +2153,7 @@ WebAdmin::buildSettingsSubPage(DataStream& s)
 
    s << "<h2>Logging and Admin</h2>" << endl
        << "<div class=\"toolbar\">" << endl
-       << "<form id=\"logLevel\" method=\"get\" action=\"logLevel.html\" name=\"logLevel\">" << endl
+       << "<form id=\"logLevel\" method=\"post\" action=\"logLevel.html\" name=\"logLevel\">" << endl
        << "  <label>Log level</label> <select name=\"level\">" << endl
        << "        <option value=\"NONE\"" << (Log::level() == Log::None ? " selected" : "") << ">NONE" << (Log::level() == Log::None ? " *" : "") << "</option>" << endl
        << "        <option value=\"CRIT\"" << (Log::level() == Log::Crit ? " selected" : "") << ">CRIT" << (Log::level() == Log::Crit ? " *" : "") << "</option>" << endl
@@ -2155,14 +2167,14 @@ WebAdmin::buildSettingsSubPage(DataStream& s)
        << "</form>" << endl;
 
 #ifdef USE_SSL
-   s << "<form id=\"reloadCerts\" method=\"get\" action=\"reloadcerts.html\" name=\"reloadcerts\">" << endl
+   s << "<form id=\"reloadCerts\" method=\"post\" action=\"reloadcerts.html\" name=\"reloadcerts\">" << endl
        << "  <input type=\"submit\" name=\"action\" value=\"Reload Certificates\"/>" << endl
        << "</form>" << endl;
 #endif
 
    if (mProxy.getConfig().getConfigUnsignedShort("CommandPort", REPRO_DEFAULT_COMMAND_PORT) != 0)
    {
-       s << "<form id=\"restartProxy\" method=\"get\" action=\"restart.html\" name=\"restart\">" << endl
+       s << "<form id=\"restartProxy\" method=\"post\" action=\"restart.html\" name=\"restart\">" << endl
            << "  <input type=\"submit\" name=\"action\" value=\"Restart Proxy\"/>" << endl
            << "</form>" << endl;
    }
@@ -2183,7 +2195,7 @@ WebAdmin::buildSettingsSubPage(DataStream& s)
    }
 
    s << "<div class=\"toolbar\">" << endl
-       << "<form id=\"dnsButtons\" method=\"get\" action=\"settings.html\" name=\"dnsButtons\">" << endl
+       << "<form id=\"dnsButtons\" method=\"post\" action=\"settings.html\" name=\"dnsButtons\">" << endl
        << "  <input type=\"submit\" name=\"action\" value=\"Clear DNS Cache\"/>" << endl
        << "  <input type=\"submit\" name=\"action\" value=\"Reload DNS Servers\"/>" << endl
        << "</form>" << endl

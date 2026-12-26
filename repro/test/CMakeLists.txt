@@ -40,6 +40,9 @@ reprolib_test(testWsConnectionValidator testWsConnectionValidator.cxx)
 
 reprolib_test(testBindingToken testBindingToken.cxx)
 
+# The HTTP server is part of the repro executable, not of reprolib
+reprolib_test(testHttpConnection testHttpConnection.cxx ../HttpBase.cxx ../HttpConnection.cxx ../ReproVersion.cxx)
+
 reprolib_test(testOutboundFlowTable testOutboundFlowTable.cxx)
 
 reprolib_test(testLoadBalancerTargetHandler testLoadBalancerTargetHandler.cxx)
