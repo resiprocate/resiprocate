@@ -23,8 +23,8 @@ class WebAdmin;
 // Authentication is performed by WebAdmin before dispatch is called; the
 // authenticated user ("admin" if challenges are disabled) is passed through.
 //
-// Because we do not parse HTTP request bodies, all mutating endpoints take
-// their parameters in the query string.
+// All mutating endpoints take their parameters in the query string.  A POST may
+// also have them in an application/x-www-form-urlencoded body.
 //
 // Supported endpoints (see implementation for details):
 //

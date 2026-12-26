@@ -153,6 +153,18 @@ HttpConnection::setPage(const Data& pPage,int response,const Mime& pType)
       }
       break;
 
+      case 403:
+      {
+         mTxBuffer += "HTTP/1.0 403 Forbidden"; mTxBuffer += Symbols::CRLF;
+
+         if (!isJson)
+         {
+            page = statusPage("403", "Forbidden",
+                              "This request was sent by another web site and was not processed.");
+         }
+      }
+      break;
+
       case 404:
       {  
          mTxBuffer += "HTTP/1.0 404 Not Found"; mTxBuffer += Symbols::CRLF;
@@ -190,6 +202,18 @@ HttpConnection::setPage(const Data& pPage,int response,const Mime& pType)
       case 405:
       {
          mTxBuffer += "HTTP/1.0 405 Method Not Allowed" ; mTxBuffer += Symbols::CRLF;
+
+         if (!isJson)
+         {
+            page = statusPage("405", "Method Not Allowed",
+                              "Changes have to be sent with POST.");
+         }
+      }
+      break;
+
+      case 413:
+      {
+         mTxBuffer += "HTTP/1.0 413 Content Too Large" ; mTxBuffer += Symbols::CRLF;
       }
       break;
 
@@ -259,6 +283,9 @@ HttpConnection::setPage(const Data& pPage,int response,const Mime& pType)
    mTxBuffer += Symbols::CRLF;
    mTxBuffer += "Mime-version: 1.0 " ; mTxBuffer += Symbols::CRLF;
    mTxBuffer += "Pragma: no-cache " ; mTxBuffer += Symbols::CRLF;
+   // Other sites must not show the admin pages in a frame and trick the user into clicking there
+   mTxBuffer += "X-Frame-Options: DENY" ; mTxBuffer += Symbols::CRLF;
+   mTxBuffer += "Content-Security-Policy: frame-ancestors 'none'" ; mTxBuffer += Symbols::CRLF;
    mTxBuffer += "Content-Length: "; mTxBuffer += len; mTxBuffer += Symbols::CRLF;
 
    mTxBuffer += "Content-Type: "  ;
@@ -339,16 +366,52 @@ void
 HttpConnection::tryParse()
 {
    //DebugLog (<< "parse " << mRxBuffer );
-   
+
+   if (mParsedRequest)
+   {
+      // One request per connection, the answer to it is on its way
+      return;
+   }
+
+   if (mRxBuffer.size() > MaxRequestSize)
+   {
+      mParsedRequest = true;
+      setPage(Data::Empty, 413, Mime("text", "html"));
+      return;
+   }
+
    ParseBuffer pb(mRxBuffer);
-   
-   // See if we have the entire message
+
+   // See if we have all of the headers
    pb.skipToChars(Symbols::CRLFCRLF);
    if(pb.eof())
    {
-      // End of message not found - keep reading
+      // End of headers not found - keep reading
       return;
    }
+   pb.skipN(4);
+   const Data headers = pb.data(pb.start());
+
+   // See if we have the entire body
+   if (!getHeader(headers, "Transfer-Encoding").empty())
+   {
+      mParsedRequest = true;
+      setPage(Data::Empty, 501, Mime("text", "html"));
+      return;
+   }
+   const uint64_t contentLength = getHeader(headers, "Content-Length").convertUInt64();
+   if (contentLength > MaxRequestSize)
+   {
+      mParsedRequest = true;
+      setPage(Data::Empty, 413, Mime("text", "html"));
+      return;
+   }
+   if (mRxBuffer.size() - headers.size() < contentLength)
+   {
+      // Body not complete - keep reading
+      return;
+   }
+   const Data body = mRxBuffer.substr(headers.size(), (Data::size_type)contentLength);
    pb.reset(pb.start());
 
    // Capture the HTTP method (first token) so that the subclass can
@@ -379,7 +442,30 @@ HttpConnection::tryParse()
  
    DebugLog (<< "parse found method " << method << " URI " << uri );
    mParsedRequest = true;
-     
+
+   if (method != "GET" && method != "HEAD" && isCrossSite(headers))
+   {
+      WarningLog (<< "Refused a " << method << " request that a browser sent for another web site, origin: "
+                  << getHeader(headers, "Origin"));
+      if (uri.prefix("/api/"))
+      {
+         setPage("{\"error\":{\"code\":403,\"message\":\"Cross-site request refused\"}}", 403, Mime("application", "json"));
+      }
+      else
+      {
+         setPage(Data::Empty, 403, Mime("text", "html"));
+      }
+      return;
+   }
+
+   // The pages take their parameters from the URI, so add those of a submitted form to it
+   if (method == "POST" && !body.empty() &&
+       getHeader(headers, "Content-Type").lowercase().prefix("application/x-www-form-urlencoded"))
+   {
+      uri += (uri.find("?") == Data::npos) ? "?" : "&";
+      uri += body;
+   }
+
    
    Data user;
    Data password;
@@ -424,6 +510,59 @@ HttpConnection::tryParse()
    }
    
    mHttpBase.buildPage(method,uri,mPageNumber,user,password);
+}
+
+
+Data
+HttpConnection::getHeader(const Data& headers, const Data& name)
+{
+   ParseBuffer pb(headers);
+   pb.skipToChars(Symbols::CRLF);   // request line
+   while (!pb.eof())
+   {
+      pb.skipN(2);
+      const char* anchor = pb.position();
+      pb.skipToChars(Symbols::CRLF);
+      const Data line = pb.data(anchor);
+
+      const Data::size_type colon = line.find(":");
+      if (colon != Data::npos && isEqualNoCase(line.substr(0, colon), name))
+      {
+         ParseBuffer value(line);
+         value.skipToChar(':');
+         value.skipChar();
+         const char* start = value.skipWhitespace();
+         value.skipToEnd();
+         value.skipBackWhitespace();
+         return value.data(start);
+      }
+   }
+   return Data::Empty;
+}
+
+
+bool
+HttpConnection::isCrossSite(const Data& headers)
+{
+   // Browsers add this header, web pages can't change it
+   const Data site = getHeader(headers, "Sec-Fetch-Site");
+   if (!site.empty())
+   {
+      return site != "same-origin" && site != "none";
+   }
+
+   // They only add it to requests to an https URL or to localhost, but Origin is there in every
+   // request that isn't a GET or a HEAD.  It has a scheme in front of the host, or is "null".
+   const Data origin = getHeader(headers, "Origin");
+   if (!origin.empty())
+   {
+      const Data::size_type scheme = origin.find("://");
+      return scheme == Data::npos ||
+             !isEqualNoCase(origin.substr(scheme + 3), getHeader(headers, "Host"));
+   }
+
+   // Not a browser
+   return false;
 }
 
 

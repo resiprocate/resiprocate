@@ -28,7 +28,17 @@ class HttpConnection
                    int response,
                    const resip::Mime& pType );
 
+      // Finds a header in an HTTP message; headers starts with the request line and ends with the
+      // empty line.  Returns Data::Empty if the header is missing.
+      static resip::Data getHeader(const resip::Data& headers, const resip::Data& name);
+
+      // True if a web browser sent the request on behalf of another web site
+      static bool isCrossSite(const resip::Data& headers);
+
    private:
+      // Limit for the request line, the headers and the body together
+      static const resip::Data::size_type MaxRequestSize = 1024 * 1024;
+
       bool processSomeReads();
       bool processSomeWrites();
       void tryParse();
