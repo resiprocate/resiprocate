@@ -1,4 +1,5 @@
 #include "rutil/ResipAssert.h"
+#include <cstring>
 #include <sstream>
 
 #include <resip/stack/Symbols.hxx>
@@ -177,7 +178,7 @@ RegSyncClient::thread()
          }
          else if(rc == 0) // timeout - send keepalive
          {
-            rc = ::send(mSocketDesc, Symbols::CRLFCRLF, (int)request.size(), 0);
+            rc = ::send(mSocketDesc, Symbols::CRLFCRLF, (int)strlen(Symbols::CRLFCRLF), 0);
             if(rc < 0) 
             {
                int e = getErrno();

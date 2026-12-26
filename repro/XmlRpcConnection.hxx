@@ -66,6 +66,7 @@ private:
    resip::Socket mSock;
    resip::Data mRxBuffer;
    resip::Data mTxBuffer;
+   bool mStartChecked;
 };
 
 #ifdef BUILD_QPID_PROTON
