@@ -117,7 +117,8 @@ UserAuthInfo::clone() const
 EncodeStream& 
 UserAuthInfo::encode(EncodeStream& strm) const
 {
-   strm << "UserAuthInfo " << mUser << " @ " << mRealm << " A1=" << mA1;
+   // This ends up in the log, so leave out mA1: it is as good as the password
+   strm << "UserAuthInfo " << mUser << " @ " << mRealm;
    return strm;
 }
 

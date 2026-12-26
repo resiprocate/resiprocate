@@ -133,8 +133,8 @@ ServerAuthManager::handleUserAuthInfo(UserAuthInfo* userAuth)
    SipMessage* requestWithAuth = it->second;
    mMessages.erase(it);
 
-   InfoLog( << "Checking for auth result in realm=" << userAuth->getRealm() 
-            << " A1=" << userAuth->getA1());
+   InfoLog( << "Checking for auth result for " << userAuth->getUser()
+            << " in realm=" << userAuth->getRealm());
 
    if (userAuth->getMode() == UserAuthInfo::UserUnknown || 
        (userAuth->getMode() == UserAuthInfo::RetrievedA1 && userAuth->getA1().empty()))
@@ -248,7 +248,6 @@ ServerAuthManager::handleUserAuthInfo(UserAuthInfo* userAuth)
       // case that is not recognised by the foregoing logic
 
       InfoLog (<< "Invalid password provided for " << userAuth->getUser() << " in " << userAuth->getRealm());
-      InfoLog (<< "  a1 hash of password from db was " << userAuth->getA1() );
 
       auto response = std::make_shared<SipMessage>();
       Helper::makeResponse(*response, *requestWithAuth, 403, "Invalid password provided");

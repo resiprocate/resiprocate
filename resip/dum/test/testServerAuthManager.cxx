@@ -10,12 +10,17 @@
 //
 // requiresChallenge is called directly, as ServerAuthManager::handle does for a request that
 // carries no credentials of ours.
+//
+// Also checks that the A1 hash, which is all that is needed to authenticate as the user, does not
+// show up in the log when a password is checked.
 
+#include "resip/stack/Helper.hxx"
 #include "resip/stack/SipMessage.hxx"
 #include "resip/stack/SipStack.hxx"
 #include "resip/dum/DialogUsageManager.hxx"
 #include "resip/dum/MasterProfile.hxx"
 #include "resip/dum/ServerAuthManager.hxx"
+#include "resip/dum/UserAuthInfo.hxx"
 #include "rutil/AsyncBool.hxx"
 #include "rutil/Data.hxx"
 #include "rutil/Log.hxx"
@@ -43,6 +48,27 @@ static int failures = 0;
 
 static const Data myDomain("example.invalid");
 static const Data otherDomain("elsewhere.invalid");
+
+// Keeps every log line, and prints those the level given on the command line asks for
+class LogRecorder : public ExternalLogger
+{
+   public:
+      bool operator()(Log::Level level, const Subsystem& subsystem,
+                      const Data& appName, const char* file, int line,
+                      const Data& message, const Data& messageWithHeaders,
+                      const Data& instanceName) override
+      {
+         mLog += message + "\n";
+         return level <= mPrintLevel;
+      }
+
+      bool contains(const Data& text) const { return mLog.find(text) != Data::npos; }
+
+      Log::Level mPrintLevel = Log::Warning;
+      Data mLog;
+};
+
+static LogRecorder logRecorder;
 
 // Exposes requiresChallenge, which ServerAuthManager only calls on itself.
 class TestServerAuthManager : public ServerAuthManager
@@ -172,15 +198,69 @@ testRegisterForLocalAorIsChallenged(DialogUsageManager& dum)
    CHECK(manager.challengeRequired(*makeRegisterWithMalformedTo("alice@" + otherDomain, "bob@" + otherDomain)) == True);
 }
 
+// Sends a request with credentials through the manager, as DialogUsageManager does, hands it the
+// user's A1 and returns what became of the request.
+static DumFeature::ProcessingResult
+checkPassword(DialogUsageManager& dum, const Data& a1, const Data& passwordSent)
+{
+   TestServerAuthManager manager(dum, true /* challengeThirdParties */);
+
+   unique_ptr<SipMessage> request(makeRequest("REGISTER", "alice@" + myDomain, "alice@" + myDomain));
+   unique_ptr<SipMessage> challenge(Helper::makeChallenge(*request, myDomain, Helper::ChallengeQop::Auth,
+                                                          false /* stale */, true /* proxy */));
+   unsigned int nonceCount = 0;
+   Helper::addAuthorization(*request, *challenge, "alice", passwordSent, "cnonce", nonceCount);
+
+   const Data tid(request->getTransactionId());
+   CHECK(manager.process(request.get()) == DumFeature::EventTaken);
+   request.release();   // the manager keeps it until the A1 arrives
+
+   UserAuthInfo info("alice", myDomain, a1, tid);
+   return manager.process(&info);
+}
+
+static void
+testA1IsNotLogged(DialogUsageManager& dum)
+{
+   const Data a1(Helper::createResipA1HashString("alice", myDomain, "secret"));
+   const Data md5A1(Helper::extractA1FromResipA1HashString(a1, MD5));
+   CHECK(md5A1.size() == 32);
+
+   const Log::Level level = Log::level();
+   Log::setLevel(Log::Debug);
+
+   // Both forms a user store can hold: a hash for each algorithm, and the MD5 hash alone
+   for (const Data& stored : { a1, md5A1 })
+   {
+      logRecorder.mLog.clear();
+      CHECK(checkPassword(dum, stored, "secret") == DumFeature::FeatureDoneAndEventDone);
+      CHECK(logRecorder.contains("Checking for auth result for alice in realm=" + myDomain));
+      CHECK(!logRecorder.contains(md5A1));
+
+      logRecorder.mLog.clear();
+      CHECK(checkPassword(dum, stored, "wrong") == DumFeature::ChainDoneAndEventDone);
+      CHECK(logRecorder.contains("Invalid password provided for alice in " + myDomain));
+      CHECK(logRecorder.contains("ServerAuth rejected request UserAuthInfo alice @ " + myDomain));
+      CHECK(!logRecorder.contains(md5A1));
+   }
+
+   Log::setLevel(level);
+}
+
 int
 main(int argc, char* argv[])
 {
-   Log::initialize(Log::Cout, argc > 1 ? Log::toLevel(argv[1]) : Log::Warning, argv[0]);
+   if (argc > 1)
+   {
+      logRecorder.mPrintLevel = Log::toLevel(argv[1]);
+   }
+   Log::initialize(Log::Cout, logRecorder.mPrintLevel, argv[0], logRecorder);
 
    Registrar registrar;
    testEverythingChallengedByDefault(registrar.dum());
    testThirdPartyExemption(registrar.dum());
    testRegisterForLocalAorIsChallenged(registrar.dum());
+   testA1IsNotLogged(registrar.dum());
 
    if (failures)
    {
