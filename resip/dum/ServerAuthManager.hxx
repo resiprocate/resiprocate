@@ -86,6 +86,12 @@ class ServerAuthManager : public DumFeature
                                              const resip::Data &realm, 
                                              resip::Uri &fromUri);
 
+      /// returns true unless msg is a REGISTER for an address of record (To header)
+      /// that authorizedForThisIdentity() does not accept for the user
+      bool authorizedForThisRegistration(const resip::Data& user,
+                                         const resip::Data& realm,
+                                         SipMessage& msg);
+
       /// returns the realm to be used for the challenge
       virtual const Data& getChallengeRealm(const SipMessage& msg);   
 

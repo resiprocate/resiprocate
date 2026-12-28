@@ -222,7 +222,8 @@ ServerAuthManager::handleUserAuthInfo(UserAuthInfo* userAuth)
    if(digestAccepted)
    {
       if (authorizedForThisIdentity(userAuth->getUser(), userAuth->getRealm(),
-                                    requestWithAuth->header(h_From).uri()))
+                                    requestWithAuth->header(h_From).uri()) &&
+          authorizedForThisRegistration(userAuth->getUser(), userAuth->getRealm(), *requestWithAuth))
       {
          InfoLog (<< "Authorized request for " << userAuth->getRealm());
          onAuthSuccess(*requestWithAuth);
@@ -232,7 +233,8 @@ ServerAuthManager::handleUserAuthInfo(UserAuthInfo* userAuth)
       {
          // !rwm! The user is trying to forge a request.  Respond with a 403
          InfoLog (<< "User: " << userAuth->getUser() << " at realm: " << userAuth->getRealm() <<
-                  " trying to forge request from: " << requestWithAuth->header(h_From).uri());
+                  " trying to forge request from: " << requestWithAuth->header(h_From) <<
+                  " to: " << requestWithAuth->header(h_To));
 
          auto response = std::make_shared<SipMessage>();
          Helper::makeResponse(*response, *requestWithAuth, 403, "Invalid user name provided");
@@ -334,6 +336,24 @@ ServerAuthManager::authorizedForThisIdentity(const resip::Data &user,
 
    // catch-all: access denied
    return false;
+}
+
+
+bool
+ServerAuthManager::authorizedForThisRegistration(const resip::Data& user,
+                                                 const resip::Data& realm,
+                                                 SipMessage& msg)
+{
+   if (msg.method() != REGISTER)
+   {
+      return true;
+   }
+
+   // RFC 3261 section 10.3 step 4: a REGISTER writes the bindings of the address
+   // of record in the To header, so the user must be authorized for that one too.
+   // With the From header alone, any user could write another user's bindings.
+   // DialogUsageManager has already dropped requests with a malformed To header.
+   return authorizedForThisIdentity(user, realm, msg.header(h_To).uri());
 }
 
 
