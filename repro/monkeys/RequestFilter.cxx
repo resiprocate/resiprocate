@@ -31,15 +31,18 @@ public:
    RequestFilterAsyncMessage(AsyncProcessor& proc,
                              const resip::Data& tid,
                              TransactionUser* passedtu,
-                             Data& query) :
+                             const Data& query,
+                             const std::vector<Data>& queryValues) :
       AsyncProcessorMessage(proc,tid,passedtu),
-      mQuery(query)
+      mQuery(query),
+      mQueryValues(queryValues)
    {
    }
 
    virtual EncodeStream& encode(EncodeStream& strm) const { strm << "RequestFilterAsyncMessage(tid=" << mTid << ")"; return strm; }
 
-   Data mQuery;
+   Data mQuery;  // has a ? for each of mQueryValues
+   std::vector<Data> mQueryValues;
    int mQueryResult;
    std::vector<Data> mQueryResultData;
 };
@@ -175,7 +178,8 @@ RequestFilter::process(RequestContext &rc)
    {
       short action;
       Data actionData;
-      if(mFilterStore.process(rc.getOriginalRequest(), action, actionData))
+      std::vector<Data> queryValues;
+      if(mFilterStore.process(rc.getOriginalRequest(), action, actionData, queryValues))
       {
          // Match found
          switch(action)
@@ -186,7 +190,7 @@ RequestFilter::process(RequestContext &rc)
             if(mSqlDb)
             {
                // Dispatch async
-               std::unique_ptr<ApplicationMessage> async(new RequestFilterAsyncMessage(*this, rc.getTransactionId(), &rc.getProxy(), actionData));
+               std::unique_ptr<ApplicationMessage> async(new RequestFilterAsyncMessage(*this, rc.getTransactionId(), &rc.getProxy(), actionData, queryValues));
                mAsyncDispatcher->post(async);
                return WaitingForEvent;
             }
@@ -219,7 +223,7 @@ RequestFilter::asyncProcess(AsyncProcessorMessage* msg)
 #ifdef USE_MYSQL
    if(mSqlDb)
    {
-      async->mQueryResult = mSqlDb->singleResultQuery(async->mQuery, async->mQueryResultData);
+      async->mQueryResult = mSqlDb->singleResultQuery(async->mQuery, async->mQueryValues, async->mQueryResultData);
       return true;
    }
 #else
