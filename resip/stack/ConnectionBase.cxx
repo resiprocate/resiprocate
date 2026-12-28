@@ -627,9 +627,10 @@ ConnectionBase::wsProcessHandshake(int bytesRead, bool &dropConnection)
    mConnState = WebSocket;
    dropConnection = false;
 
-   if(mBufferPos + bytesRead > messageSizeMax)
+   const size_t handshakeSizeMax = resipMin(messageSizeMax, (size_t)WsHandshakeSizeMax);
+   if(mBufferPos + bytesRead > handshakeSizeMax)
    {
-      WarningLog(<<"Too many bytes received during WS handshake, dropping connection.  Max message size = " << messageSizeMax << ", who: " << mWho << " " << this);
+      WarningLog(<<"Too many bytes received during WS handshake, dropping connection.  Max handshake size = " << handshakeSizeMax << ", who: " << mWho << " " << this);
       dropConnection = true;
       return false;
    }
@@ -643,6 +644,16 @@ ConnectionBase::wsProcessHandshake(int bytesRead, bool &dropConnection)
 
    if (!scanMsgHeader(bytesRead)) 
    {
+      if(mBufferPos >= handshakeSizeMax)
+      {
+         WarningLog(<<"WS handshake is incomplete after " << mBufferPos << " bytes, dropping connection, who: " << mWho << " " << this);
+         dropConnection = true;
+      }
+      else if(mBufferPos >= mBufferSize)
+      {
+         // The buffer is full: make room, since the next read needs at least one byte
+         getWriteBufferForExtraBytes(0, (int)resipMin(handshakeSizeMax - mBufferPos, (size_t)ChunkSize));
+      }
       return false;
    }
 

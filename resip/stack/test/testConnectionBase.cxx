@@ -184,6 +184,93 @@ testTCPConnection()
    fake.flush();
    return testRxFifo.size() == runs * 3;
 }
+
+class TestWsConnection : public ConnectionBase
+{
+   public:
+      enum Result { Incomplete, Complete, Dropped };
+
+      TestWsConnection(Transport* transport, const Tuple& who) : ConnectionBase(transport, who) {}
+
+      // Hands bytes to the handshake the way Connection::read() does
+      Result handshake(const Data& bytes, size_t maxChunk)
+      {
+         size_t pos = 0;
+         while (pos < bytes.size())
+         {
+            std::pair<char*, size_t> writePair = getWriteBuffer();
+            assert(writePair.second > 0);
+            const size_t chunk = resipMin(resipMin(writePair.second, maxChunk), (size_t)bytes.size() - pos);
+            memcpy(writePair.first, bytes.data() + pos, chunk);
+            pos += chunk;
+            bool dropConnection = false;
+            if (wsProcessHandshake((int)chunk, dropConnection))
+            {
+               assert(pos == bytes.size());
+               return Complete;
+            }
+            if (dropConnection)
+            {
+               return Dropped;
+            }
+         }
+         return Incomplete;
+      }
+};
+
+// A WebSocket handshake of the given size
+Data
+wsHandshake(size_t size)
+{
+   Data bytes("GET / HTTP/1.1\r\n"
+              "Host: 127.0.0.1\r\n"
+              "Upgrade: websocket\r\n"
+              "Connection: Upgrade\r\n"
+              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+              "Sec-WebSocket-Protocol: sip\r\n"
+              "Sec-WebSocket-Version: 13\r\n"
+              "X-Padding: ");
+   const Data end("\r\n\r\n");
+   assert(size > bytes.size() + end.size());
+   while (bytes.size() < size - end.size())
+   {
+      bytes += 'a';
+   }
+   return bytes + end;
+}
+
+// A handshake may fill the read buffer before it is complete: there must still
+// be room for the next read, up to a limit
+void
+testWsHandshakeSize()
+{
+   Fifo<TransactionMessage> testRxFifo;
+   FakeWSTransport fake(testRxFifo, 5062, V4, Data::Empty);
+   Tuple who(fake.getTuple());
+
+   const size_t bufferSize = 8192;
+   const size_t limit = 65536;
+   const size_t sizes[] = { 300, bufferSize - 1, bufferSize, bufferSize + 1, 2 * bufferSize, 20000, limit };
+   const size_t chunks[] = { 700, 1024, bufferSize };
+   for (size_t size : sizes)
+   {
+      for (size_t chunk : chunks)
+      {
+         TestWsConnection connection(&fake, who);
+         assert(connection.handshake(wsHandshake(size), chunk) == TestWsConnection::Complete);
+      }
+   }
+
+   for (size_t chunk : chunks)
+   {
+      TestWsConnection unfinished(&fake, who);
+      assert(unfinished.handshake(wsHandshake(limit).substr(0, limit - 1), chunk) == TestWsConnection::Incomplete);
+
+      TestWsConnection tooLong(&fake, who);
+      assert(tooLong.handshake(wsHandshake(limit + 1), chunk) == TestWsConnection::Dropped);
+   }
+}
+
 int
 main(int argc, char** argv)
 {
@@ -191,6 +278,9 @@ main(int argc, char** argv)
 
    assert(testTCPConnection());
    cerr << "testTCPConnection OK" << endl; 
+
+   testWsHandshakeSize();
+   cerr << "testWsHandshakeSize OK" << endl;
 
    cerr << "ALL OK" << endl;
    return 0;
