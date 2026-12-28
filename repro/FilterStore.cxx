@@ -360,7 +360,7 @@ FilterStore::getHeaderFromSipMessage(const SipMessage& msg, const Data& headerNa
 }
 
 bool 
-FilterStore::applyRegex(int conditionNum, const Data& header, const Data& match, std::regex *_regex, Data& rewrite)
+FilterStore::applyRegex(int conditionNum, const Data& header, const Data& match, std::regex *_regex, Data& rewrite, std::map<Data, Data>* captures)
 {
    resip_assert(conditionNum < 10);
    
@@ -375,6 +375,16 @@ FilterStore::applyRegex(int conditionNum, const Data& header, const Data& match,
    }
 
    DebugLog( << "  Filter matched: header=" << header << ", regex=" << match);
+
+   if (captures)
+   {
+      // the caller does the replacement
+      for (int i=1; i<(int)matches.size() && i<10; i++)
+      {
+         (*captures)[Data("$") + char('0' + conditionNum) + char('0' + i)] = Data(matches[i]);
+      }
+      return true;
+   }
 
    if (rewrite.find("$") != Data::npos)
    {
@@ -412,11 +422,42 @@ FilterStore::applyRegex(int conditionNum, const Data& header, const Data& match,
    return true;
 }
 
+void
+FilterStore::buildQueryTemplate(const Data& query,
+                                const std::map<Data, Data>& captures,
+                                Data& queryTemplate,
+                                std::vector<Data>& queryValues)
+{
+   queryTemplate.clear();
+   queryValues.clear();
+   for (Data::size_type i = 0; i < query.size(); i++)
+   {
+      if (query[i] == '$' && i + 2 < query.size())
+      {
+         std::map<Data, Data>::const_iterator it = captures.find(query.substr(i, 3));
+         if (it != captures.end())
+         {
+            queryTemplate += '?';
+            queryValues.push_back(it->second);
+            i += 2;
+            continue;
+         }
+      }
+      if (query[i] == '?')
+      {
+         queryTemplate += '?';  // ?? is a literal ?
+      }
+      queryTemplate += query[i];
+   }
+}
+
 bool
 FilterStore::process(const SipMessage& request, 
                      short& action,
-                     Data& actionData)
+                     Data& actionData,
+                     std::vector<Data>& queryValues)
 {
+   queryValues.clear();
    if(mFilterOperators.empty()) return false;  // If there are no filters bail early to save a few cycles (size check is atomic enough, we don't need a lock)
 
    ReadLock lock(mMutex);
@@ -449,6 +490,8 @@ FilterStore::process(const SipMessage& request,
       // Get requests SIP headers from SipMessage
       list<Data> condition1Headers;
       list<Data> condition2Headers;
+      std::map<Data, Data> captures;
+      std::map<Data, Data>* queryCaptures = rec.mAction == SQLQuery ? &captures : 0;
       actionData = rec.mActionData;
       if(!rec.mCondition1Header.empty() && it->pcond1)
       {
@@ -459,7 +502,7 @@ FilterStore::process(const SipMessage& request,
          bool match = false;
          for(; hit != condition1Headers.end() && match == false; hit++)
          {
-            match = applyRegex(1, *hit, rec.mCondition1Regex, it->pcond1, actionData);
+            match = applyRegex(1, *hit, rec.mCondition1Regex, it->pcond1, actionData, queryCaptures);
             DebugLog( << "  Cond1 HeaderName=" << rec.mCondition1Header << ", Value=" << *hit << ", Regex=" << rec.mCondition1Regex << ", match=" << match);
          }
          if(!match)
@@ -477,7 +520,7 @@ FilterStore::process(const SipMessage& request,
          bool match = false;
          for(; hit != condition2Headers.end() && match == false; hit++)
          {
-            match = applyRegex(2, *hit, rec.mCondition2Regex, it->pcond2, actionData);
+            match = applyRegex(2, *hit, rec.mCondition2Regex, it->pcond2, actionData, queryCaptures);
             DebugLog( << "  Cond2 HeaderName=" << rec.mCondition2Header << ", Value=" << *hit << ", Regex=" << rec.mCondition2Regex << ", match=" << match);
          }
          if(!match)
@@ -487,6 +530,10 @@ FilterStore::process(const SipMessage& request,
          }
       }
       // If we make it here Method, Event and both conditions matched - return configured action
+      if(queryCaptures)
+      {
+         buildQueryTemplate(rec.mActionData, captures, actionData, queryValues);
+      }
       action = rec.mAction;
       return true;
    }

@@ -5,6 +5,8 @@
 
 #include <set>
 #include <list>
+#include <map>
+#include <vector>
 
 #include "rutil/Data.hxx"
 #include "rutil/RWMutex.hxx"
@@ -68,9 +70,14 @@ class FilterStore
       Key getFirstKey();// return empty if no more
       Key getNextKey(Key& key); // return empty if no more 
 
+      // For an SQLQuery action, actionData is a template for
+      // SqlDb::singleResultQuery(): the replacement strings $11-$29 become
+      // placeholders for queryValues, since the text they match comes from the
+      // request and must not be read as SQL
       bool process(const resip::SipMessage& request, 
                    short& action,
-                   resip::Data& actionData);
+                   resip::Data& actionData,
+                   std::vector<resip::Data>& queryValues);
 
       bool test(const resip::Data& cond1Header, 
                 const resip::Data& cond2Header,
@@ -94,7 +101,12 @@ class FilterStore
                       const resip::Data& header, 
                       const resip::Data& match, 
                       std::regex *_regex,
-                      resip::Data& rewrite);
+                      resip::Data& rewrite,
+                      std::map<resip::Data, resip::Data>* captures = 0);
+      static void buildQueryTemplate(const resip::Data& query,
+                                     const std::map<resip::Data, resip::Data>& captures,
+                                     resip::Data& queryTemplate,
+                                     std::vector<resip::Data>& queryValues);
 
       AbstractDb& mDb;  
 

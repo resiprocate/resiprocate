@@ -36,6 +36,8 @@ endfunction()
 # comment at the top of testSqlDb.cxx)
 reprolib_test(testSqlDb testSqlDb.cxx)
 
+reprolib_test(testFilterStore testFilterStore.cxx)
+
 reprolib_test(testWsConnectionValidator testWsConnectionValidator.cxx)
 
 reprolib_test(testBindingToken testBindingToken.cxx)

@@ -1110,7 +1110,8 @@ WebAdmin::buildAddFilterSubPage(DataStream& s)
       "Reject       SIPRejectionCode[, SIPReason]  e.g. 403, Request Blocked" << endl <<
 #ifdef USE_MYSQL
       "SQL Query    The SQL query to execute.  Replacement strings from the regexes" << endl <<
-      "             above can be used in the query.  The query must return a string" << endl <<
+      "             above can be used in the query, inside single quotes, for example" << endl <<
+      "             WHERE user='$11'.  The query must return a string" << endl <<
       "             formatted like the Reject data above, or a string with a status" << endl <<
       "             code of 0 to accept the request." << endl <<
 #endif
