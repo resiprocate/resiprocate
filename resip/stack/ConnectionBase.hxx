@@ -65,6 +65,7 @@ class ConnectionBase
          // !dp! 8192 seems to be consistent with a multiple of a page size and
          //      also good for the larger SDP coming in with ICE attributes,
          //      multiple media streams, etc
+      enum { WsHandshakeSizeMax = 8 * ChunkSize }; // limit for the HTTP request that opens a WebSocket
 
    protected:
       enum ConnState
