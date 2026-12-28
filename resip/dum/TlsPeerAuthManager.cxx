@@ -66,6 +66,12 @@ TlsPeerAuthManager::process(Message* msg)
          postCommand(unique_ptr<Message>(result));
          return FeatureDoneAndEventDone;
       }
+      else if (mMessages.find(tpiMessage->getTransactionId()) != mMessages.end())
+      {
+         // The request needs another answer
+         delete msg;
+         return EventTaken;
+      }
       else
       {
          InfoLog(<< "TlsPeerAuth rejected request " << *tpiMessage);
@@ -138,6 +144,41 @@ TlsPeerAuthManager::authorizedForThisIdentity(
    return False;
 }
 
+AsyncBool
+TlsPeerAuthManager::authorizeRequest(SipMessage& msg, resip::Uri& claimedUri)
+{
+   AsyncBool auth = authorizedForThisIdentity(msg.getTransactionId(), msg.getTlsPeerNames(), claimedUri);
+   if(auth == True)
+   {
+      return authorizedForThisRegistration(msg);
+   }
+   if(auth == Async && msg.method() == REGISTER)
+   {
+      // the To header is checked once the answer for claimedUri has arrived
+      mUncheckedRegistrations.insert(msg.getTransactionId());
+   }
+   return auth;
+}
+
+AsyncBool
+TlsPeerAuthManager::authorizedForThisRegistration(SipMessage& msg)
+{
+   if(msg.method() != REGISTER)
+   {
+      return True;
+   }
+
+   // RFC 3261 section 10.3 step 4: a REGISTER writes the bindings of the address
+   // of record in the To header, so the certificate must cover that one too.
+   // DialogUsageManager has already dropped requests with a malformed To header.
+   Uri& aor = msg.header(h_To).uri();
+   if(aor.getAorNoPort() == msg.header(h_From).uri().getAorNoPort())
+   {
+      return True;
+   }
+   return authorizedForThisIdentity(msg.getTransactionId(), msg.getTlsPeerNames(), aor);
+}
+
 // return true if request has been consumed 
 TlsPeerAuthManager::Result
 TlsPeerAuthManager::handle(SipMessage* sipMessage)
@@ -207,7 +248,7 @@ TlsPeerAuthManager::handle(SipMessage* sipMessage)
          return Skipped;
       }
 
-      AsyncBool _auth = authorizedForThisIdentity(sipMessage->getTransactionId(), peerNames, claimedUri);
+      AsyncBool _auth = authorizeRequest(*sipMessage, claimedUri);
       if(_auth == True)
       {
          DebugLog(<<"authorized");
@@ -245,7 +286,7 @@ TlsPeerAuthManager::handle(SipMessage* sipMessage)
             return Skipped;
          }
       }
-      AsyncBool _auth = authorizedForThisIdentity(sipMessage->getTransactionId(), peerNames, claimedUri);
+      AsyncBool _auth = authorizeRequest(*sipMessage, claimedUri);
       if(_auth == True)
       {
          DebugLog(<<"authorized");
@@ -278,7 +319,19 @@ TlsPeerAuthManager::handleTlsPeerIdentityInfo(TlsPeerIdentityInfoMessage *tpiInf
    SipMessage* request = it->second;
    mMessages.erase(it);
 
-   if(tpiInfo->authorized())
+   AsyncBool auth = tpiInfo->authorized() ? True : False;
+   if(mUncheckedRegistrations.erase(tpiInfo->getTransactionId()) > 0 && auth == True)
+   {
+      auth = authorizedForThisRegistration(*request);
+      if(auth == Async)
+      {
+         DebugLog(<<"waiting for async authorization of the To header");
+         mMessages[request->getTransactionId()] = request;
+         return 0;
+      }
+   }
+
+   if(auth == True)
    {
       DebugLog(<<"authorized");
       return request;

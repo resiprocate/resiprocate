@@ -77,10 +77,12 @@ WsCookieAuthManager::authorizedForThisIdentity(
    {
       DebugLog(<< "Matched cookie source URI field" << wsFromUri << " against request From header field URI " << fromUri);
       // When registering, "From" URI == "To" URI, so we can ignore the
-      // "To" URI restriction from the cookie when processing REGISTER
-      if(method == REGISTER && isEqualNoCase(fromUri.user(), toUri.user()) && isEqualNoCase(fromUri.host(), toUri.host()))
+      // "To" URI restriction from the cookie when processing REGISTER.
+      // The restriction says who may be called, not whose bindings may be
+      // written, so it does not permit a REGISTER for another user either.
+      if(method == REGISTER)
       {
-         return true;
+         return isEqualNoCase(fromUri.user(), toUri.user()) && isEqualNoCase(fromUri.host(), toUri.host());
       }
       if(cookieUriMatch(wsDestUri, toUri))
       {

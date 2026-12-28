@@ -53,8 +53,16 @@ class TlsPeerAuthManager : public DumFeature
       virtual bool isTrustedSource(const SipMessage& msg);
 
    private:
+      /// checks claimedUri and, for a REGISTER, the address of record it writes
+      AsyncBool authorizeRequest(SipMessage& msg, resip::Uri& claimedUri);
+      /// returns True unless msg is a REGISTER for an address of record (To header)
+      /// that the certificate does not cover
+      AsyncBool authorizedForThisRegistration(SipMessage& msg);
+
       typedef std::map<Data, SipMessage*> MessageMap;
       MessageMap mMessages;
+      /// REGISTER requests in mMessages whose To header has not been checked yet
+      std::set<Data> mUncheckedRegistrations;
 
       std::set<Data> mTrustedPeers;
       bool mThirdPartyRequiresCertificate;
