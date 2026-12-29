@@ -244,6 +244,30 @@ main(int argc, char* argv[])
    }
 
    {
+      // A port above 65535 must not parse: Tuple stores it with
+      // htons(), which would silently truncate it to a different
+      // port (70000 -> 4464, 70596 -> 5060), and values above
+      // INT_MAX would also wrap Uri::mPort (int) negative.
+      Uri uri("sip:user@host.com:65535");
+      assert(uri.port() == 65535);
+
+      for (const char* bad : {"sip:user@host.com:65536",
+                              "sip:user@host.com:70000",
+                              "sip:user@host.com:4294967295"})
+      {
+         try
+         {
+            Uri badUri(bad);
+            (void)badUri.port();
+            assert(false);
+         }
+         catch (ParseException&)
+         {
+         }
+      }
+   }
+
+   {
       // test bad parses
       try
       {

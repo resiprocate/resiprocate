@@ -1481,7 +1481,12 @@ Uri::parse(ParseBuffer& pb)
    if (!pb.eof() && *pb.position() == ':')
    {
       start = pb.skipChar();
-      mPort = pb.uInt32();
+      uint32_t port = pb.uInt32();
+      if (port > 65535)
+      {
+         pb.fail(__FILE__, __LINE__, "Port out of range.");
+      }
+      mPort = static_cast<int>(port);
    }
    else
    {
