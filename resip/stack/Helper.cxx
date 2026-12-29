@@ -1975,6 +1975,9 @@ Helper::gruuUserPart(const Data& instanceId,
       std::size_t tail_size = out_size % block_size;
       if (tail_size > 0)
          out_size += block_size - tail_size;
+      // EVP_EncryptFinal_ex() appends a whole block of PKCS#7 padding, also when
+      // the input already fills the last block.
+      out_size += block_size;
    }
    out.resize(out_size);
 
@@ -2092,12 +2095,15 @@ Helper::fromGruuUserPart(const Data& gruuUserPart,
    const Data pair(out.data(), (Data::size_type)out.size());
 
    Data::size_type pos = pair.find(sep);
-   if (pos == Data::npos)
+   // Whoever supplies the GRUU supplies these plaintext bytes, so the separator
+   // can land anywhere in them, the salt included.
+   if (pos == Data::npos || pos < (Data::size_type)(2*saltBytes))
    {
       return std::pair<Data, Data>();
    }
 
-   return std::make_pair(pair.substr(2*saltBytes, pos), // strip out the salt
+   // substr() takes a length, not an end offset.
+   return std::make_pair(pair.substr(2*saltBytes, pos - 2*saltBytes), // strip out the salt
                          pair.substr(pos+sep.size()));
 }
 #endif
