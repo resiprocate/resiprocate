@@ -153,6 +153,7 @@ test(testWsCookieContext testWsCookieContext.cxx)
 test(testWsFrameExtractor testWsFrameExtractor.cxx)
 
 if(OPENSSL_FOUND)
+   test(testGruu testGruu.cxx)
    test(testSocketFunc testSocketFunc.cxx)
    test(testSecurity testSecurity.cxx)
    test(testCertSerial testCertSerial.cxx TestSupport.cxx)
