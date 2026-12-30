@@ -962,6 +962,36 @@ TlsConnection::isGood() // has data that can be read
 }
 
 bool
+TlsConnection::isUsableFor(const Tuple& dest) const
+{
+#if defined(USE_SSL)
+   // On a connection we opened, the certificate was checked against the domain it was opened
+   // for.  Another domain can have the same address, so it needs a check of its own (which
+   // fails until the handshake is done).  There is no domain to check for a response, or when
+   // a URI has an IP address, eg. one from a Record-Route.
+   const Data& targetDomain = dest.getTargetDomain();
+   if (mServer || targetDomain.empty() || DnsUtil::isIpAddress(targetDomain) ||
+       isEqualNoCase(targetDomain, mWho.getTargetDomain()))
+   {
+      return true;
+   }
+
+   for (const BaseSecurity::PeerName& peerName : mPeerNames)
+   {
+      if (BaseSecurity::matchHostName(peerName.mName, targetDomain))
+      {
+         return true;
+      }
+   }
+   DebugLog(<< "Not using the TLS connection to " << peerAddress(mWho) << " for <" << targetDomain
+            << ">, remote cert domain(s) are <" << getPeerNamesData() << ">");
+   return false;
+#else
+   return true;
+#endif // USE_SSL
+}
+
+bool
 TlsConnection::isWritable()
 {
 #if defined(USE_SSL)

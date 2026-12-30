@@ -48,6 +48,7 @@ class TlsConnection : public Connection
       virtual bool hasDataToRead(); // has data that can be read 
       virtual bool isGood(); // has valid connection
       virtual bool isWritable();
+      virtual bool isUsableFor(const Tuple& dest) const;
       
       virtual bool transportWrite();
       

@@ -87,11 +87,14 @@ ConnectionManager::findConnection(const Tuple& addr)
       }
    }
    
-   AddrMap::iterator i = mAddrMap.find(addr);
-   if (i != mAddrMap.end())
+   const std::pair<AddrMap::iterator, AddrMap::iterator> range = mAddrMap.equal_range(addr);
+   for (AddrMap::iterator i = range.first; i != range.second; ++i)
    {
-      DebugLog(<<"Found connection for tuple "<< addr );
-      return i->second;
+      if (i->second->isUsableFor(addr))
+      {
+         DebugLog(<<"Found connection for tuple "<< addr );
+         return i->second;
+      }
    }
 
    DebugLog(<<"Could not find a connection for " << addr);
@@ -124,11 +127,14 @@ ConnectionManager::findConnection(const Tuple& addr) const
       }
    }
    
-   AddrMap::const_iterator i = mAddrMap.find(addr);
-   if (i != mAddrMap.end())
+   const std::pair<AddrMap::const_iterator, AddrMap::const_iterator> range = mAddrMap.equal_range(addr);
+   for (AddrMap::const_iterator i = range.first; i != range.second; ++i)
    {
-      DebugLog(<<"Found connection for tuple "<< addr );
-      return i->second;
+      if (i->second->isUsableFor(addr))
+      {
+         DebugLog(<<"Found connection for tuple "<< addr );
+         return i->second;
+      }
    }
 
    DebugLog(<<"Could not find a connection for " << addr);
@@ -186,11 +192,9 @@ ConnectionManager::removeFromWritable(Connection* conn)
 void
 ConnectionManager::addConnection(Connection* connection)
 {
-   resip_assert(mAddrMap.find(connection->who())==mAddrMap.end());
-
    DebugLog (<< "ConnectionManager::addConnection() " << connection->mWho.mFlowKey  << ":" << connection->who() << ", totalConnections=" << mIdMap.size());
    
-   mAddrMap[connection->who()] = connection;
+   mAddrMap.insert(AddrMap::value_type(connection->who(), connection));
    mIdMap[connection->who().mFlowKey] = connection;
 
    if ( mPollGrp ) 
@@ -216,7 +220,6 @@ ConnectionManager::addConnection(Connection* connection)
 
    //DebugLog (<< "count=" << mAddrMap.count(connection->who()) << "who=" << connection->who() << " mAddrMap=" << Inserter(mAddrMap));
    //assert(mAddrMap.begin()->first == connection->who());
-   resip_assert(mAddrMap.count(connection->who()) == 1);
 }
 
 void
@@ -225,7 +228,15 @@ ConnectionManager::removeConnection(Connection* connection)
    DebugLog (<< "ConnectionManager::removeConnection()");
 
    mIdMap.erase(connection->mWho.mFlowKey);
-   mAddrMap.erase(connection->mWho);
+   const std::pair<AddrMap::iterator, AddrMap::iterator> range = mAddrMap.equal_range(connection->mWho);
+   for (AddrMap::iterator i = range.first; i != range.second; ++i)
+   {
+      if (i->second == connection)
+      {
+         mAddrMap.erase(i);
+         break;
+      }
+   }
 
    if ( mPollGrp ) 
    {

@@ -61,7 +61,8 @@ class ConnectionManager
       void addToWritable(Connection* conn); // add the specified conn to end
       void removeFromWritable(Connection* conn); // remove the current mWriteMark
 
-      typedef std::map<Tuple, Connection*> AddrMap;
+      // There can be more than one connection to an address, see Connection::isUsableFor
+      typedef std::multimap<Tuple, Connection*> AddrMap;
       typedef std::map<Socket, Connection*> IdMap;
 
       void addConnection(Connection* connection);

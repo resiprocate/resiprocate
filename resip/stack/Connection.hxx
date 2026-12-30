@@ -62,6 +62,8 @@ class Connection : public ConnectionBase,
       virtual bool isGood();
       virtual bool checkConnectionTimedout();
       virtual bool isWritable();
+      /// whether a message for dest, which has the address of this connection, may be sent over it
+      virtual bool isUsableFor(const Tuple& /* dest */) const { return true; }
       virtual bool transportWrite(){return false;}
 
       /// queue data to write and add this to writable list
