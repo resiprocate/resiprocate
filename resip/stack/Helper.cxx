@@ -2143,9 +2143,12 @@ extractFromPkcs7Recurse(Contents* tree,
                                                                     &sigStatus),
                                             signerAor,
                                             receiverAor, attributes, security);
-      attributes->setSigner(signer);
-      attributes->setSignatureStatus(sigStatus);
-      return b->clone();
+      if (b)
+      {
+         attributes->setSigner(signer);
+         attributes->setSignatureStatus(sigStatus);
+      }
+      return b;
 #else
       return mps->parts().front()->clone();
 #endif      
