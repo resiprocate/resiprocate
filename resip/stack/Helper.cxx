@@ -2137,7 +2137,7 @@ extractFromPkcs7Recurse(Contents* tree,
       InfoLog( << "GREG2: " << *mps );
 #if defined(USE_SSL)
       Data signer;
-      SignatureStatus sigStatus;
+      SignatureStatus sigStatus = SignatureIsBad;
       Contents* b = extractFromPkcs7Recurse(security.checkSignature(mps, 
                                                                     &signer,
                                                                     &sigStatus),

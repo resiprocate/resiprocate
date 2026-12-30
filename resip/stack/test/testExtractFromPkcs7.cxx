@@ -99,6 +99,8 @@ main()
       msg.reset();  // the contents must not depend on the message
       const PlainContents* plain = dynamic_cast<const PlainContents*>(extracted.mContents.get());
       check(plain && plain->text() == "hello", "a signed text part is extracted");
+      check(extracted.mAttributes->getSignatureStatus() == SignatureIsBad,
+            "a signature of an unknown type is reported as bad");
    }
 
    {
