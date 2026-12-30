@@ -656,6 +656,103 @@ testDHParams(X509* caCert, EVP_PKEY* caKey)
    EVP_PKEY_free(key);
 }
 
+static const char* const reuseServerCertFile = "testTlsSecurity_reuse_server_cert.pem";
+static const char* const reuseServerKeyFile = "testTlsSecurity_reuse_server_key.pem";
+
+// The server's certificate is checked against the domain a connection is opened for.  Another
+// domain can have the same address and port (going by its DNS records, which nobody vouches
+// for), so before a request for that domain goes over the open connection, the certificate has
+// to be good for it too
+static void
+testReuseForAnotherDomain(Security& security, X509* caCert, EVP_PKEY* caKey)
+{
+   cerr << "-- a connection opened for another domain" << endl;
+   EVP_PKEY* serverKey = makeKey();
+   X509* serverCert = serverKey ? makeCert(serverKey, "a.test", "DNS:a.test, DNS:b.test", caCert, caKey) : nullptr;
+   const bool haveCerts = serverCert &&
+                          writeCertFile(reuseServerCertFile, serverCert) && writeKeyFile(reuseServerKeyFile, serverKey);
+   check("test certificates could be created", haveCerts);
+
+   if (haveCerts)
+   {
+      const int serverPort = resipTestPort(5297);
+      const int clientPort = resipTestPort(5298);
+      Fifo<TransactionMessage> serverFifo;
+      TlsTransport server(serverFifo, serverPort, V4, "127.0.0.1", security, "a.test",
+                          SecurityTypes::DynamicTLS, nullptr, Compression::Disabled, 0,
+                          SecurityTypes::None, false, reuseServerCertFile, reuseServerKeyFile);
+      Fifo<TransactionMessage> clientFifo;
+      TlsTransport client(clientFifo, clientPort, V4, "127.0.0.1", security, Data::Empty,
+                          SecurityTypes::DynamicTLS);
+
+      // Returns the port the request came from, which tells the connections apart, or 0 if
+      // the server didn't get it
+      auto sendRequest = [&](const char* targetDomain)
+      {
+         const Tuple dest("127.0.0.1", serverPort, V4, TLS, targetDomain);
+         client.send(client.makeSendData(dest, makeRequest(targetDomain, clientPort, serverPort), "tid"));
+         std::unique_ptr<SipMessage> received = receive(client, clientFifo, server, serverFifo);
+         return received ? received->getSource().getPort() : 0;
+      };
+
+      const int first = sendRequest("a.test");
+      check("request for the domain the connection is opened for is received", first != 0);
+      check("same domain again: same connection", sendRequest("A.test") == first);
+      check("another domain the certificate is good for: same connection", sendRequest("b.test") == first);
+      check("a domain the certificate isn't good for: not sent", sendRequest("c.test") == 0);
+      check("the first connection is still used for its domain", sendRequest("a.test") == first);
+      check("an IP address, as a Record-Route may have: same connection", sendRequest("127.0.0.1") == first);
+      check("no domain: same connection", sendRequest("") == first);
+
+      // Both are queued before the connection for the first one is up
+      Fifo<TransactionMessage> otherClientFifo;
+      TlsTransport otherClient(otherClientFifo, resipTestPort(5299), V4, "127.0.0.1", security, Data::Empty,
+                               SecurityTypes::DynamicTLS);
+      for (const char* targetDomain : { "a.test", "c.test" })
+      {
+         const Tuple dest("127.0.0.1", serverPort, V4, TLS, targetDomain);
+         otherClient.send(otherClient.makeSendData(dest, makeRequest(targetDomain, clientPort, serverPort), targetDomain));
+      }
+      int receivedForA = 0;
+      int receivedForC = 0;
+      int failedForC = 0;
+      const uint64_t deadline = Timer::getTimeMs() + 5000;
+      while (Timer::getTimeMs() < deadline && !(receivedForA && (receivedForC || failedForC)))
+      {
+         FdSet fdset;
+         server.buildFdSet(fdset);
+         otherClient.buildFdSet(fdset);
+         fdset.selectMilliSeconds(10);
+         server.process(fdset);
+         otherClient.process(fdset);
+         while (otherClientFifo.messageAvailable())
+         {
+            std::unique_ptr<TransactionMessage> msg(otherClientFifo.getNext());
+            if (dynamic_cast<TransportFailure*>(msg.get()) && msg->getTransactionId() == "c.test")
+            {
+               ++failedForC;
+            }
+         }
+         while (serverFifo.messageAvailable())
+         {
+            std::unique_ptr<TransactionMessage> msg(serverFifo.getNext());
+            if (SipMessage* request = dynamic_cast<SipMessage*>(msg.get()))
+            {
+               ++(request->header(h_RequestLine).uri().host() == "a.test" ? receivedForA : receivedForC);
+            }
+         }
+      }
+      check("connection not up yet: request for its domain is received", receivedForA == 1);
+      check("connection not up yet: request for the other domain isn't sent over it",
+            receivedForC == 0 && failedForC == 1);
+   }
+
+   X509_free(serverCert);
+   EVP_PKEY_free(serverKey);
+   remove(reuseServerCertFile);
+   remove(reuseServerKeyFile);
+}
+
 int
 main(int, char**)
 {
@@ -678,6 +775,7 @@ main(int, char**)
       testReload(security, caCert, caKey);
       testSessionResumption(security, caCert, caKey);
       testCertificateWithoutNames(security, caCert, caKey);
+      testReuseForAnotherDomain(security, caCert, caKey);
 
       testRootAddedAfterTransports(caCert, caKey);
       testStaleErrorOnQueue(caCert, caKey);
