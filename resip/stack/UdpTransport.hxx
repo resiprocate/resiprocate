@@ -135,10 +135,12 @@ protected:
 
    void processRxAll();
    int processRxRecv(Tuple& sender);
-   void processRxParse(int len, const Tuple& sender);
+   /// Handles the datagram in mRxBuffer. DtlsTransport decrypts it first.
+   virtual void processRxParse(int len, const Tuple& sender);
    void processRxParseSip(char* buffer, int len, const Tuple& sender);
    void processTxAll();
-   void processTxOne(SendData *data);
+   /// Sends (and deletes) data. DtlsTransport encrypts it first.
+   virtual void processTxOne(SendData *data);
    void updateEvents();
 
    osc::Stack *mSigcompStack;

@@ -1,8 +1,8 @@
 #if !defined(RESIP_TLSTESTSUPPORT_HXX)
 #define RESIP_TLSTESTSUPPORT_HXX
 
-// Helpers for TLS unit tests: certificates generated in memory, and a pair of
-// loopback TlsTransports driven by hand.  Uses only the OpenSSL 1.1.1 API.
+// Helpers for TLS and DTLS unit tests: certificates generated in memory, and a pair
+// of loopback transports driven by hand.  Uses only the OpenSSL 1.1.1 API.
 
 #ifdef USE_SSL
 
@@ -142,14 +142,15 @@ writeKeyFile(const char* file, EVP_PKEY* key)
 
 /// An encoded OPTIONS request to targetHost, sent from clientPort
 inline resip::Data
-makeRequest(const resip::Data& targetHost, int clientPort, int serverPort)
+makeRequest(const resip::Data& targetHost, int clientPort, int serverPort,
+            resip::TransportType transportType = resip::TLS)
 {
    resip::NameAddr target;
    target.uri().scheme() = "sip";
    target.uri().user() = "server";
    target.uri().host() = targetHost;
    target.uri().port() = serverPort;
-   target.uri().param(resip::p_transport) = "tls";
+   target.uri().param(resip::p_transport) = resip::Tuple::toDataLower(transportType);
 
    resip::NameAddr from;
    from.uri().scheme() = "sip";
@@ -158,7 +159,7 @@ makeRequest(const resip::Data& targetHost, int clientPort, int serverPort)
    from.uri().port() = clientPort;
 
    std::unique_ptr<resip::SipMessage> msg(resip::Helper::makeRequest(target, from, resip::OPTIONS));
-   msg->header(resip::h_Vias).front().transport() = resip::Tuple::toData(resip::TLS);
+   msg->header(resip::h_Vias).front().transport() = resip::Tuple::toData(transportType);
    msg->header(resip::h_Vias).front().sentHost() = "127.0.0.1";
    msg->header(resip::h_Vias).front().sentPort() = clientPort;
 
@@ -173,9 +174,10 @@ makeRequest(const resip::Data& targetHost, int clientPort, int serverPort)
 /// Runs both transports until the server has received a SIP message, the
 /// client has reported a transport failure, or a few seconds have passed.
 /// Returns the message, or null if none arrived.
-inline std::unique_ptr<resip::SipMessage>
-receive(resip::TlsTransport& client, resip::Fifo<resip::TransactionMessage>& clientFifo,
-        resip::TlsTransport& server, resip::Fifo<resip::TransactionMessage>& serverFifo)
+template<class TransportT>
+std::unique_ptr<resip::SipMessage>
+receive(TransportT& client, resip::Fifo<resip::TransactionMessage>& clientFifo,
+        TransportT& server, resip::Fifo<resip::TransactionMessage>& serverFifo)
 {
    const uint64_t deadline = resip::Timer::getTimeMs() + 5000;
    while (resip::Timer::getTimeMs() < deadline)

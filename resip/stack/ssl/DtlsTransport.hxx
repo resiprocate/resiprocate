@@ -14,10 +14,6 @@
 #include "resip/stack/UdpTransport.hxx"
 #endif
 
-#ifndef RESIP_TIMERQUEUE_HXX
-#include "resip/stack/TimerQueue.hxx"
-#endif
-
 #ifndef RESIP_SENDDATA_HXX
 #include "resip/stack/SendData.hxx"
 #endif
@@ -26,49 +22,30 @@
 #include "rutil/HeapInstanceCounter.hxx"
 #endif
 
+#include <array>
+#include <list>
 #include <map>
-#include <unordered_map>
+#include <memory>
 #include <openssl/ssl.h>
 
 #include "resip/stack/Compression.hxx"
-
-#include <array>
+#include "resip/stack/SecurityTypes.hxx"
+#include "resip/stack/TransportFailure.hxx"
+#include "resip/stack/ssl/Security.hxx"
 
 namespace resip
 {
 
-class Security;
 class TransactionMessage;
-class UdpTransport;
-class DtlsMessage;
 
+/**
+   @internal
+
+   The event handling and the parsing of SIP messages are those of UdpTransport. This
+   class only puts DTLS between them and the socket.
+*/
 class DtlsTransport : public UdpTransport
 {
-   struct addr_hash
-   {
-      size_t operator()( const struct sockaddr_in sock ) const
-      {
-         return sock.sin_addr.s_addr ;
-      }            
-   };
-     
-   struct addr_cmp
-   { 
-      bool operator()(const struct sockaddr_in& s1, 
-                      const struct sockaddr_in& s2) const
-      {
-         if ( ( s1.sin_addr.s_addr == s2.sin_addr.s_addr ) &&
-              ( s1.sin_port == s2.sin_port) )
-         {
-            return 1;
-         }
-         else
-         {
-            return 0;
-         }
-      }
-   };
-
    public:
       RESIP_HeapCount(DtlsTransport);
       // Specify which udp port to use for send and receive
@@ -87,42 +64,49 @@ class DtlsTransport : public UdpTransport
                     const Data& privateKeyPassPhrase = "");
       virtual  ~DtlsTransport();
 
-      void process(FdSet& fdset);
       bool isReliable() const { return false; }
       bool isDatagram() const { return true; }
-      virtual void buildFdSet( FdSet& fdset);
 
-      static const unsigned long DtlsReceiveTimeout = 250000 ;
+      /// How long a handshake may take, in ms. This is how long SIP transactions wait.
+      static constexpr uint64_t HandshakeTimeoutMs = 32000;
+
+   protected:
+      virtual void processRxParse(int len, const Tuple& sender);
+      virtual void processTxOne(SendData* data);
 
    private:
+      struct DtlsConnection
+      {
+         SSL* mSsl = nullptr;
+         uint64_t mCreatedMs = 0;
+         /// For a connection we opened, the domain the peer's certificate has to be for
+         Data mTargetDomain;
+         /// Set once the handshake is done and the peer's name has been checked
+         bool mUp = false;
+         std::list<BaseSecurity::PeerName> mPeerNames;
+         /// What is to be sent when the connection is up
+         std::list<std::unique_ptr<SendData> > mPending;
+      };
+      /// By the address and port of the peer
+      typedef std::map<Tuple, DtlsConnection> DtlsConnectionMap;
 
-      typedef std::unordered_map<struct sockaddr_in, 
-                      SSL*, 
-                      DtlsTransport::addr_hash, 
-                      DtlsTransport::addr_cmp> DtlsConnectionMap ;
+      DtlsConnectionMap::iterator addConnection(const Tuple& peer, bool server);
+      void removeConnection(DtlsConnectionMap::iterator it,
+                            TransportFailure::FailureReason reason = TransportFailure::Failure);
+      /// Removes the connections with a handshake that didn't finish in HandshakeTimeoutMs
+      void removeExpiredHandshakes();
 
-      SSL_CTX             *mClientCtx ;
-      SSL_CTX             *mServerCtx ;
-      MsgHeaderScanner    mMsgHeaderScanner;
-      Fifo<DtlsMessage>   mHandshakePending ;
-      DtlsTimerQueue      mTimer ;
-      Security*           mSecurity ;
-      DtlsConnectionMap   mDtlsConnections ;  /* IP addr/port -> transport */
-      BIO*                mDummyBio ;
-      const Data          mDomain;
+      /// Goes on with the handshake and, once it is done, sends what is pending. Returns
+      /// false if the connection has been removed.
+      bool handshake(DtlsConnectionMap::iterator it);
+      bool isPeerNameValid(const DtlsConnection& connection, const Data& targetDomain) const;
+      /// Sends sendData over a connection that is up
+      void write(DtlsConnection& connection, const SendData& sendData);
 
-      SendData            *mSendData ;/* Data that was unqueued from mTxFifo, 
-                                       * but unable to send because a handshake
-                                       * was in progress 
-                                       */
-      
-      void _read();
-      void _write( FdSet& fdset ) ;
-      void _doHandshake() ;
-      void _cleanupConnectionState( SSL *ssl, struct sockaddr_in peer ) ;
-
-      void _mapDebug( const char *where, const char *action, SSL *ssl ) ;
-      void _printSock( const struct sockaddr_in *sock ) ;
+      SSL_CTX* mClientCtx;
+      SSL_CTX* mServerCtx;
+      DtlsConnectionMap mConnections;
+      uint64_t mNextExpiryCheckMs;
 
       std::array<char, MaxMessageSize> mRxSslBuffer{};
 };
