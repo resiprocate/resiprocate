@@ -118,13 +118,22 @@ ServerPublication::dispatch(const SipMessage& msg)
          mLastResponse->header(h_Expires).value() = mExpires;
          mDum.send(mLastResponse);
 
-         if (mDum.mPublicationPersistenceManager)
+         try
          {
-            // Remove document from persistence manager
-            mDum.mPublicationPersistenceManager->removeDocument(mEventType, mDocumentKey, mEtag, Timer::getTimeSecs());
+            if (mDum.mPublicationPersistenceManager)
+            {
+               // Remove document from persistence manager
+               mDum.mPublicationPersistenceManager->removeDocument(mEventType, mDocumentKey, mEtag, Timer::getTimeSecs());
+            }
+            // Notify all matching subscriptions removal - by sending a null body
+            updateMatchingSubscriptions();
          }
-         // Notify all matching subscriptions removal - by sending a null body
-         updateMatchingSubscriptions();
+         catch (...)
+         {
+            // The removal is already answered, so the publication ends here too.
+            delete this;
+            throw;
+         }
 
          delete this;
          return;

@@ -48,6 +48,7 @@ test(testClientAuthManager testClientAuthManager.cxx)
 test(testServerAuthManager testServerAuthManager.cxx)
 test(testContactInstanceRecord testContactInstanceRecord.cxx)
 test(testRequestValidationHandler testRequestValidationHandler.cxx)
+test(testServerPublication testServerPublication.cxx)
 test(testDialogSetId testDSI.cxx)
 #test(testIdentity testIdentity.cxx)    # deprecated
 test(testPubDocument testPubDocument.cxx)
