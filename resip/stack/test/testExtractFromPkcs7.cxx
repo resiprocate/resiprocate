@@ -2,6 +2,8 @@
 #include <memory>
 
 #include "resip/stack/Helper.hxx"
+#include "resip/stack/MultipartAlternativeContents.hxx"
+#include "resip/stack/Pkcs7Contents.hxx"
 #include "resip/stack/PlainContents.hxx"
 #include "resip/stack/SecurityAttributes.hxx"
 #include "resip/stack/SipMessage.hxx"
@@ -66,6 +68,21 @@ makeSigned(const Data& firstPart)
    return makeMessage(signedType, makeSignedBody(firstPart));
 }
 
+/// Encrypted contents that cannot be decoded, and that count the attempts.
+class CountingPkcs7Contents : public Pkcs7Contents
+{
+   public:
+      explicit CountingPkcs7Contents(int& reads) : mReads(reads) {}
+      Data getBodyData() const override
+      {
+         ++mReads;
+         return "garbage";
+      }
+
+   private:
+      int& mReads;
+};
+
 int
 main()
 {
@@ -118,6 +135,18 @@ main()
       check(plain && plain->text() == "hello", "an unsigned part after a signed one is extracted");
       check(extracted.mAttributes->getSignatureStatus() == SignatureNone,
             "an unsigned part does not get the signature status of another part");
+   }
+
+   {
+      const unique_ptr<SipMessage> msg = makeMessage("text/plain", "replaced below");
+      int reads = 0;
+      unique_ptr<MultipartAlternativeContents> alternative(new MultipartAlternativeContents);
+      alternative->parts().push_back(new CountingPkcs7Contents(reads));
+      alternative->parts().push_back(new CountingPkcs7Contents(reads));
+      msg->setContents(std::move(alternative));
+      const Helper::ContentsSecAttrs extracted = Helper::extractFromPkcs7(*msg, security);
+      check(!extracted.mContents, "an alternative with nothing to extract gives no contents");
+      check(reads == 2, "each part of an alternative is visited once");
    }
 
    cerr << (failures ? "FAILED" : "all ok") << endl;

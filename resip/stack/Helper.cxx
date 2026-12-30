@@ -2166,6 +2166,8 @@ extractFromPkcs7Recurse(Contents* tree,
             return b;
          }
       }
+
+      return 0;
    }
 
    MultipartMixedContents* mult;
