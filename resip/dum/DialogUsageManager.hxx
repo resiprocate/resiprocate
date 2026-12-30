@@ -480,6 +480,10 @@ class DialogUsageManager : public HandleManager, public TransactionUser
       bool mergeRequest(const SipMessage& request);
 
       void processPublish(const SipMessage& publish);
+      // Dispatches a PUBLISH to its publication. An exception thrown before the
+      // publication is answered is thrown again, after a publication that has
+      // no expiration timer is deleted; a later exception is only logged.
+      void dispatchPublish(ServerPublication& publication, const SipMessage& publish);
 
       void removeDialogSet(const DialogSetId& );      
 

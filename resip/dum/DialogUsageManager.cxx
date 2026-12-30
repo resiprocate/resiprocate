@@ -2055,7 +2055,19 @@ DialogUsageManager::processRequest(const SipMessage& request)
 
    if (request.header(h_RequestLine).method() == PUBLISH)
    {
-      processPublish(request);
+      try
+      {
+         processPublish(request);
+      }
+      catch (BaseException& e)
+      {
+         // The exception text can span lines and quote the request, so it is not used as the reason phrase.
+         InfoLog (<< "Rejecting PUBLISH: " << e.getMessage());
+         SipMessage failure;
+         makeResponse(failure, request, 400);
+         failure.header(h_AcceptLanguages) = getMasterProfile()->getSupportedLanguages();
+         sendResponse(failure);
+      }
       return;
    }
 
@@ -2257,7 +2269,7 @@ DialogUsageManager::processPublish(const SipMessage& request)
       ServerPublications::iterator i = mServerPublications.find(request.header(h_SIPIfMatch).value());
       if (i != mServerPublications.end())
       {
-         i->second->dispatch(request);
+         dispatchPublish(*i->second, request);
       }
       else
       {
@@ -2269,7 +2281,7 @@ DialogUsageManager::processPublish(const SipMessage& request)
          {
             ServerPublication* sp = new ServerPublication(*this, request.header(h_SIPIfMatch).value(), request);
             mServerPublications[request.header(h_SIPIfMatch).value()] = sp;
-            sp->dispatch(request);
+            dispatchPublish(*sp, request);
          }
          else
          {
@@ -2291,7 +2303,7 @@ DialogUsageManager::processPublish(const SipMessage& request)
       {
          ServerPublication* sp = new ServerPublication(*this, etag, request);
          mServerPublications[etag] = sp;
-         sp->dispatch(request);
+         dispatchPublish(*sp, request);
       }
       else
       {
@@ -2300,6 +2312,35 @@ DialogUsageManager::processPublish(const SipMessage& request)
          makeResponse(*response, request, 400);
          send(response);
       }
+   }
+}
+
+void
+DialogUsageManager::dispatchPublish(ServerPublication& publication, const SipMessage& publish)
+{
+   // The handler may delete the publication, so it is looked up again after an exception.
+   // ServerPublication::send() deletes it on a rejection and increments mTimerSeq when it
+   // accepts, and a removal deletes it: a publication found with the same mTimerSeq was not answered.
+   const Data etag = publication.getEtag();
+   const unsigned int timerSeqBefore = publication.mTimerSeq;
+
+   try
+   {
+      publication.dispatch(publish);
+   }
+   catch (BaseException& e)
+   {
+      ServerPublications::iterator i = mServerPublications.find(etag);
+      if (i == mServerPublications.end() || i->second->mTimerSeq != timerSeqBefore)
+      {
+         ErrLog (<< "Exception after the publication was answered or ended: " << e.getMessage());
+         return;
+      }
+      if (timerSeqBefore == 0)
+      {
+         delete i->second;  // no expiration timer was started, so nothing else would delete it
+      }
+      throw;
    }
 }
 
