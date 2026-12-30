@@ -42,4 +42,6 @@ reprolib_test(testBindingToken testBindingToken.cxx)
 
 reprolib_test(testOutboundFlowTable testOutboundFlowTable.cxx)
 
+reprolib_test(testAclStore testAclStore.cxx)
+
 reprolib_test(testLoadBalancerTargetHandler testLoadBalancerTargetHandler.cxx)
