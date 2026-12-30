@@ -669,7 +669,7 @@ WebAdmin::buildAclsSubPage(DataStream& s)
       "       other transport types must specify ACLs by address.  Leave Port empty to match" << endl <<
       "       any port.</p>" << endl <<
       "       <pre>Host or IP can be in any of these formats" << endl <<
-      "  localhost         localhost  (becomes 127.0.0.1/8, ::1/128 and fe80::1/64)" << endl <<
+      "  localhost         localhost  (becomes 127.0.0.1/8 and ::1/128)" << endl <<
       "  bare hostname     server1" << endl <<
       "  FQDN              server1.example.com" << endl <<
       "  IPv4 address      192.168.1.100" << endl <<
