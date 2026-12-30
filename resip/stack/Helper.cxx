@@ -2137,15 +2137,18 @@ extractFromPkcs7Recurse(Contents* tree,
       InfoLog( << "GREG2: " << *mps );
 #if defined(USE_SSL)
       Data signer;
-      SignatureStatus sigStatus;
+      SignatureStatus sigStatus = SignatureIsBad;
       Contents* b = extractFromPkcs7Recurse(security.checkSignature(mps, 
                                                                     &signer,
                                                                     &sigStatus),
                                             signerAor,
                                             receiverAor, attributes, security);
-      attributes->setSigner(signer);
-      attributes->setSignatureStatus(sigStatus);
-      return b->clone();
+      if (b)
+      {
+         attributes->setSigner(signer);
+         attributes->setSignatureStatus(sigStatus);
+      }
+      return b;
 #else
       return mps->parts().front()->clone();
 #endif      
@@ -2163,6 +2166,8 @@ extractFromPkcs7Recurse(Contents* tree,
             return b;
          }
       }
+
+      return 0;
    }
 
    MultipartMixedContents* mult;
