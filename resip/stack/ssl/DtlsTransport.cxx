@@ -6,6 +6,7 @@
 #ifdef USE_SSL
 #ifdef USE_DTLS
 
+#include <cstring>
 #include <memory>
 
 #ifndef RESIP_COMPAT_HXX
@@ -40,9 +41,8 @@
 #include "resip/stack/ssl/Security.hxx"
 #endif
 
-#ifndef RESIP_DTLSMESSAGE_HXX
-#include "resip/stack/DtlsMessage.hxx"
-#endif
+#include "resip/stack/Symbols.hxx"
+#include "rutil/Timer.hxx"
 
 #ifndef RESIP_DTLSTRANSPORT_HXX
 #include "resip/stack/ssl/DtlsTransport.hxx"
@@ -71,9 +71,6 @@
 using namespace std;
 using namespace resip;
 
-// .slg. Note that DTLS handshakes were really broken in older versions of OpenSSL 0.9.8
-//       You should use at least version 0.9.8g for both client and server.
-
 DtlsTransport::DtlsTransport(Fifo<TransactionMessage>& fifo,
    int portNum,
    IpVersion version,
@@ -86,9 +83,7 @@ DtlsTransport::DtlsTransport(Fifo<TransactionMessage>& fifo,
    const Data& privateKeyFilename,
    const Data& privateKeyPassPhrase)
    : UdpTransport(fifo, portNum, version, StunDisabled, interfaceObj, socketFunc, compression),
-   mTimer(mHandshakePending),
-   mSecurity(&security),
-   mDomain(sipDomain)
+   mNextExpiryCheckMs(0)
 {
    // Note on AfterSocketCreateFuncPtr:  because this class uses UdpTransport the bind operation 
    //   is called in the UdpTransport constructor and the transport type passed to AfterSocketCreationFuncPtr
@@ -104,15 +99,10 @@ DtlsTransport::DtlsTransport(Fifo<TransactionMessage>& fifo,
 
    mTuple.setType(DTLS);
 
-   mClientCtx = mSecurity->createDomainCtx(DTLS_client_method(), Data::Empty, certificateFilename, privateKeyFilename, privateKeyPassPhrase);
-   mServerCtx = mSecurity->createDomainCtx(DTLS_server_method(), sipDomain, certificateFilename, privateKeyFilename, privateKeyPassPhrase);
+   mClientCtx = security.createDomainCtx(DTLS_client_method(), Data::Empty, certificateFilename, privateKeyFilename, privateKeyPassPhrase);
+   mServerCtx = security.createDomainCtx(DTLS_server_method(), sipDomain, certificateFilename, privateKeyFilename, privateKeyPassPhrase);
    resip_assert(mClientCtx);
    resip_assert(mServerCtx);
-
-   mDummyBio = BIO_new(BIO_s_mem());
-   resip_assert(mDummyBio);
-
-   mSendData = nullptr;
 
    /* DTLS: partial reads end up discarding unread UDP bytes :-(
     * Setting read ahead solves this problem.
@@ -120,435 +110,366 @@ DtlsTransport::DtlsTransport(Fifo<TransactionMessage>& fifo,
     */
    SSL_CTX_set_read_ahead(mClientCtx, 1);
    SSL_CTX_set_read_ahead(mServerCtx, 1);
-
-   /* trying to read from this BIO always returns retry */
-   BIO_set_mem_eof_return(mDummyBio, -1);
 }
 
 DtlsTransport::~DtlsTransport()
 {
    DebugLog(<< "Shutting down " << mTuple);
 
-   while (mDtlsConnections.begin() != mDtlsConnections.end())
+   while (!mConnections.empty())
    {
-      _cleanupConnectionState(mDtlsConnections.begin()->second, mDtlsConnections.begin()->first);
+      removeConnection(mConnections.begin());
    }
    SSL_CTX_free(mClientCtx); mClientCtx = nullptr;
    SSL_CTX_free(mServerCtx); mServerCtx = nullptr;
-
-   BIO_free(mDummyBio);
 }
 
-void
-DtlsTransport::_read()
+// The errors on this thread's OpenSSL error queue, as text
+static Data
+getOpenSSLErrors()
 {
-   Tuple sender(mTuple);
-   auto len = processRxRecv(sender);
-   if (len <= 0)
+   Data errors;
+   while (const unsigned long code = ERR_get_error())
    {
-      return;
-   }
-
-   SSL* ssl;
-   BIO* rbio;
-   BIO* wbio;
-
-   /* begin SSL stuff */
-   struct sockaddr peer = sender.getMutableSockaddr();
-
-   ssl = mDtlsConnections[*((struct sockaddr_in*)&peer)];
-
-   /*
-    * If we don't have a binding for this peer,
-    * then we're a server.
-    */
-   if (ssl == nullptr)
-   {
-      ssl = SSL_new(mServerCtx);
-      resip_assert(ssl);
-
-      // clear SSL_VERIFY_PEER|SSL_VERIFY_CLIENT_ONCE set in SSL_CTX if we are a server
-      SSL_set_verify(ssl, 0, nullptr);
-
-      InfoLog(<< "DTLS handshake starting (Server mode)");
-
-      SSL_set_accept_state(ssl);
-
-      wbio = BIO_new_dgram((int)mFd, BIO_NOCLOSE);
-      resip_assert(wbio);
-
-      BIO_dgram_set_peer(wbio, &peer);
-
-      SSL_set_bio(ssl, nullptr, wbio);
-
-      /* remember this connection */
-      mDtlsConnections[*((struct sockaddr_in*)&peer)] = ssl;
-   }
-
-   rbio = BIO_new_mem_buf(mRxBuffer.data(), len);
-   BIO_set_mem_eof_return(rbio, -1);
-
-   SSL_set0_rbio(ssl, rbio);
-
-   // SSL_get_error() checks this thread's error queue first, so it must be empty before the
-   // call: an error something else on this thread left there would otherwise turn a
-   // retryable SSL_ERROR_WANT_READ into SSL_ERROR_SSL
-   ERR_clear_error();
-   len = SSL_read(ssl, mRxSslBuffer.data(), static_cast<int>(mRxSslBuffer.size()));
-   int err = SSL_get_error(ssl, len);
-
-   /* done with the rbio */
-   SSL_set0_rbio(ssl, mDummyBio);
-
-   if (len <= 0)
-   {
-      char errorString[1024];
-
-      switch (err)
+      char errorString[256];
+      ERR_error_string_n(code, errorString, sizeof(errorString));
+      if (!errors.empty())
       {
-         case SSL_ERROR_NONE:
-            break;
-         case SSL_ERROR_SSL:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS read condition SSL_ERROR_SSL on"
-               << " addr = " << DnsUtil::inet_ntop(((struct sockaddr_in*)&peer)->sin_addr)
-               << " port = " << ntohs(((struct sockaddr_in*)&peer)->sin_port)
-               << " error = " << errorString);
-         }
-         break;
-         case SSL_ERROR_WANT_READ:
-            break;
-         case SSL_ERROR_WANT_WRITE:
-            break;
-         case SSL_ERROR_SYSCALL:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS read condition SSL_ERROR_SYSCALL on"
-               << " addr = " << DnsUtil::inet_ntop(((struct sockaddr_in*)&peer)->sin_addr)
-               << " port = " << ntohs(((struct sockaddr_in*)&peer)->sin_port)
-               << " error = " << errorString);
-         }
-         break;
-         /* connection closed */
-         case SSL_ERROR_ZERO_RETURN:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS read condition SSL_ERROR_ZERO_RETURN on"
-               << " addr = " << DnsUtil::inet_ntop(((struct sockaddr_in*)&peer)->sin_addr)
-               << " port = " << ntohs(((struct sockaddr_in*)&peer)->sin_port)
-               << " error = " << errorString);
-
-            _cleanupConnectionState(ssl, *((struct sockaddr_in*)&peer));
-         }
-         break;
-         case SSL_ERROR_WANT_CONNECT:
-            break;
-         case SSL_ERROR_WANT_ACCEPT:
-            break;
-         default:
-            break;
+         errors += ", ";
       }
+      errors += errorString;
    }
-
-   if (len <= 0)
-   {
-      return;
-   }
-
-   if (SSL_in_init(ssl))
-   {
-      mTimer.add(ssl, DtlsReceiveTimeout);
-   }
-
-   processRxParseSip(mRxSslBuffer.data(), len, sender);
+   return errors;
 }
 
-void DtlsTransport::_write(FdSet& fdset)
+// Sets the address a datagram BIO sends to
+static void
+setPeer(BIO* bio, const Tuple& peer)
 {
-   SSL* ssl;
-   BIO* wBio;
-   int retry = 0;
-
-   SendData* sendData;
-   if (mSendData != nullptr)
-      sendData = mSendData;
-   else
-      sendData = mTxFifo.getNext();
-
-   //DebugLog (<< "Sent: " <<  sendData->data);
-   //DebugLog (<< "Sending message on udp.");
-
-   resip_assert(&(*sendData));
-   resip_assert(sendData->destination.getPort() != 0);
-
-   sockaddr peer = sendData->destination.getSockaddr();
-
-   ssl = mDtlsConnections[*((struct sockaddr_in*)&peer)];
-
-   /* If we don't have a binding, then we're a client */
-   if (ssl == nullptr)
+   const sockaddr& sa = peer.getSockaddr();
+#if defined(LIBRESSL_VERSION_NUMBER)
+   BIO_dgram_set_peer(bio, const_cast<sockaddr*>(&sa));  // it has no BIO_ADDR
+#else
+   BIO_ADDR* address = BIO_ADDR_new();
+   resip_assert(address);
+#ifdef USE_IPV6
+   if (peer.ipVersion() == V6)
    {
-      ssl = SSL_new(mClientCtx);
-      resip_assert(ssl);
-
-      InfoLog(<< "DTLS handshake starting (client mode)");
-
-      SSL_set_connect_state(ssl);
-
-      wBio = BIO_new_dgram((int)mFd, BIO_NOCLOSE);
-      resip_assert(wBio);
-
-      BIO_dgram_set_peer(wBio, &peer);
-
-      /* the real rbio will be set by _read */
-      SSL_set_bio(ssl, mDummyBio, wBio);
-
-      /* we should be ready to take this out if the
-       * connection fails later */
-      mDtlsConnections[*((struct sockaddr_in*)&peer)] = ssl;
-   }
-
-   int expected;
-   int count;
-
-   ERR_clear_error();  // SSL_get_error() needs an empty error queue - see _read()
-
-#ifdef USE_SIGCOMP
-   // If message needs to be compressed, compress it here.
-   if (mSigcompStack &&
-      sendData->sigcompId.size() > 0 &&
-      !sendData->isAlreadyEncoded)
-   {
-      osc::SigcompMessage* sm = mSigcompStack->compressMessage
-      (sendData->data.data(), sendData->data.size(),
-         sendData->sigcompId.data(), sendData->sigcompId.size(),
-         isReliable());
-
-      DebugLog(<< "Compressed message from "
-         << sendData->data.size() << " bytes to "
-         << sm->getDatagramLength() << " bytes");
-
-      expected = sm->getDatagramLength();
-
-      count = SSL_write(ssl,
-         sm->getDatagramMessage(),
-         sm->getDatagramLength());
-      delete sm;
+      const sockaddr_in6& sin6 = reinterpret_cast<const sockaddr_in6&>(sa);
+      BIO_ADDR_rawmake(address, AF_INET6, &sin6.sin6_addr, sizeof(sin6.sin6_addr), sin6.sin6_port);
    }
    else
 #endif
    {
-      expected = (int)sendData->data.size();
-
-      count = SSL_write(ssl, sendData->data.data(),
-         (int)sendData->data.size());
-
-      if (count < expected)
-      {
-         WarningLog(<< "expected = " << expected << " but SSL_write only sent " << count);
-      }
+      const sockaddr_in& sin = reinterpret_cast<const sockaddr_in&>(sa);
+      BIO_ADDR_rawmake(address, AF_INET, &sin.sin_addr, sizeof(sin.sin_addr), sin.sin_port);
    }
+   BIO_dgram_set_peer(bio, address);
+   BIO_ADDR_free(address);
+#endif
+}
 
-   /*
-    * all reads go through _read, so the most likely result during a handshake
-    * will be SSL_ERROR_WANT_READ
-    */
+DtlsTransport::DtlsConnectionMap::iterator
+DtlsTransport::addConnection(const Tuple& peer, bool server)
+{
+   DebugLog(<< "DTLS handshake starting (" << (server ? "server" : "client") << " mode), peer=" << peer);
 
-   if (count <= 0)
+   SSL* ssl = SSL_new(server ? mServerCtx : mClientCtx);
+   resip_assert(ssl);
+
+   // Each datagram we receive is written to rbio, for OpenSSL to read. When it has none left
+   // it has to wait for the next one, it isn't at the end of a file.
+   BIO* rbio = BIO_new(BIO_s_mem());
+   resip_assert(rbio);
+   BIO_set_mem_eof_return(rbio, -1);
+
+   // What OpenSSL sends goes to the peer directly
+   BIO* wbio = BIO_new_dgram((int)mFd, BIO_NOCLOSE);
+   resip_assert(wbio);
+   setPeer(wbio, peer);
+
+   SSL_set_bio(ssl, rbio, wbio);  // ssl owns both
+
+   if (server)
    {
-      /* cache unqueued data */
-      mSendData = sendData;
-
-      int err = SSL_get_error(ssl, count);
-
-      char errorString[1024];
-
-      switch (err)
-      {
-         case SSL_ERROR_NONE:
-            break;
-         case SSL_ERROR_SSL:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS write condition SSL_ERROR_SSL on "
-               << sendData->destination
-               << " error = " << errorString);
-         }
-         break;
-         case SSL_ERROR_WANT_READ:
-            retry = 1;
-            break;
-         case SSL_ERROR_WANT_WRITE:
-            retry = 1;
-            fdset.setWrite(mFd);
-            break;
-         case SSL_ERROR_SYSCALL:
-         {
-            int e = getErrno();
-            error(e);
-
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS write condition SSL_ERROR_SYSCALL "
-               << "Failed (" << e << ") sending to "
-               << sendData->destination
-               << " error = " << errorString);
-
-            fail(sendData->transactionId);
-         }
-         break;
-         case SSL_ERROR_ZERO_RETURN:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS write condition SSL_ERROR_ZERO_RETURN on "
-               << sendData->destination
-               << " error = " << errorString);
-
-            _cleanupConnectionState(ssl, *((struct sockaddr_in*)&peer));
-         }
-         break;
-         case SSL_ERROR_WANT_CONNECT:
-            break;
-         case SSL_ERROR_WANT_ACCEPT:
-            break;
-         default:
-            break;
-      }
+      // clear SSL_VERIFY_PEER|SSL_VERIFY_CLIENT_ONCE set in SSL_CTX if we are a server
+      SSL_set_verify(ssl, SSL_VERIFY_NONE, nullptr);
+      SSL_set_accept_state(ssl);
    }
    else
    {
-      mSendData = nullptr;
+      const Data& targetDomain = peer.getTargetDomain();
+      if (!targetDomain.empty() && !DnsUtil::isIpAddress(targetDomain))  // see TlsConnection::checkState
+      {
+         SSL_set_tlsext_host_name(ssl, targetDomain.c_str());
+      }
+      SSL_set_connect_state(ssl);
    }
 
-   /*
-    * ngm: is sendData deleted by a higher layer?  Seems to be the case after
-    * checking with UdpTransport
-    */
-
-   if (!retry && count != int(sendData->data.size()))
-   {
-      ErrLog(<< "UDPTransport - send buffer full");
-      fail(sendData->transactionId);
-   }
+   DtlsConnection connection;
+   connection.mSsl = ssl;
+   connection.mCreatedMs = Timer::getTimeMs();
+   connection.mTargetDomain = peer.getTargetDomain();
+   return mConnections.insert(DtlsConnectionMap::value_type(peer, std::move(connection))).first;
 }
 
 void
-DtlsTransport::_doHandshake(void)
+DtlsTransport::removeConnection(DtlsConnectionMap::iterator it, TransportFailure::FailureReason reason)
 {
-   DtlsMessage* msg = mHandshakePending.getNext();
-   SSL* ssl = msg->getSsl();
-
-   delete msg;
-
+   DtlsConnection& connection = it->second;
+   for (const std::unique_ptr<SendData>& sendData : connection.mPending)
+   {
+      fail(sendData->transactionId, reason);
+   }
    ERR_clear_error();
+   if (SSL_is_init_finished(connection.mSsl))
+   {
+      SSL_shutdown(connection.mSsl);  // tell the peer, without waiting for its answer
+      ERR_clear_error();
+   }
+   SSL_free(connection.mSsl);
+   mConnections.erase(it);
+}
 
-   int ret = SSL_do_handshake(ssl);
+void
+DtlsTransport::removeExpiredHandshakes()
+{
+   const uint64_t now = Timer::getTimeMs();
+   if (now < mNextExpiryCheckMs)
+   {
+      return;
+   }
+   mNextExpiryCheckMs = now + 1000;
 
-   if (ret <= 0) {
-      int err = SSL_get_error(ssl, ret);
-
-      char errorString[1024];
-
-      switch (err)
+   for (DtlsConnectionMap::iterator it = mConnections.begin(); it != mConnections.end();)
+   {
+      DtlsConnectionMap::iterator current = it++;
+      if (!current->second.mUp && now - current->second.mCreatedMs > HandshakeTimeoutMs)
       {
-         case SSL_ERROR_NONE:
-            break;
-         case SSL_ERROR_SSL:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS handshake code SSL_ERROR_SSL"
-               << " error = " << errorString);
-         }
-         break;
-         case SSL_ERROR_WANT_READ:
-            break;
-         case SSL_ERROR_WANT_WRITE:
-            break;
-         case SSL_ERROR_SYSCALL:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS handshake code SSL_ERROR_SYSCALL"
-               << " error = " << errorString);
-         }
-         break;
-         case SSL_ERROR_ZERO_RETURN:
-         {
-            ERR_error_string_n(ERR_get_error(), errorString, sizeof(errorString));
-            DebugLog(<< "Got DTLS handshake code SSL_ERROR_ZERO_RETURN"
-               << " error = " << errorString);
-         }
-         break;
-         case SSL_ERROR_WANT_CONNECT:
-            break;
-         case SSL_ERROR_WANT_ACCEPT:
-            break;
-         default:
-            break;
+         InfoLog(<< "DTLS handshake timed out, peer=" << current->first);
+         removeConnection(current);
       }
    }
 }
 
-void
-DtlsTransport::process(FdSet& fdset)
+bool
+DtlsTransport::isPeerNameValid(const DtlsConnection& connection, const Data& targetDomain) const
 {
-   drainDscpRefresh();
-
-   // pull buffers to send out of TxFifo
-   // receive datagrams from fd
-   // preparse and stuff into RxFifo
-
-   mTimer.process();
-
-   while (mHandshakePending.messageAvailable())
-      _doHandshake();
-
-   if ((mSendData != nullptr || mTxFifo.messageAvailable())
-      && fdset.readyToWrite(mFd))
-      _write(fdset);
-
-   // !jf! this may have to change - when we read a message that is too big
-   if (fdset.readyToRead(mFd))
+   for (const BaseSecurity::PeerName& peerName : connection.mPeerNames)
    {
-      _read();
+      if (BaseSecurity::matchHostName(peerName.mName, targetDomain))
+      {
+         return true;
+      }
+   }
+   return false;
+}
+
+bool
+DtlsTransport::handshake(DtlsConnectionMap::iterator it)
+{
+   DtlsConnection& connection = it->second;
+   SSL* ssl = connection.mSsl;
+   if (!connection.mUp)
+   {
+      ERR_clear_error();  // SSL_get_error() checks this thread's error queue first
+      DTLSv1_handle_timeout(ssl);  // sends our last messages again if it is time to
+      ERR_clear_error();
+      const int ret = SSL_do_handshake(ssl);
+      if (ret != 1)
+      {
+         const int err = SSL_get_error(ssl, ret);
+         if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE)
+         {
+            return true;
+         }
+         const long verifyResult = SSL_get_verify_result(ssl);
+         ErrLog(<< "DTLS handshake failed, peer=" << it->first << ", error=" << err << ": " << getOpenSSLErrors()
+                << (verifyResult == X509_V_OK ? "" : ", certificate: ")
+                << (verifyResult == X509_V_OK ? "" : X509_verify_cert_error_string(verifyResult)));
+         removeConnection(it, verifyResult == X509_V_OK ? TransportFailure::Failure : TransportFailure::CertValidationFailure);
+         return false;
+      }
+
+      if (!SSL_is_server(ssl))
+      {
+         // The certificate has been verified. As in TlsConnection, it has to be for the domain
+         // we want to reach too.
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+         X509* cert = SSL_get_peer_certificate(ssl);
+#else
+         X509* cert = SSL_get1_peer_certificate(ssl);
+#endif
+         BaseSecurity::getCertNames(cert, connection.mPeerNames);
+         X509_free(cert);
+         if (!isPeerNameValid(connection, connection.mTargetDomain))
+         {
+            ErrLog(<< "Certificate name mismatch: trying to connect to <" << connection.mTargetDomain
+                   << "> at " << it->first);
+            removeConnection(it, TransportFailure::CertNameMismatch);
+            return false;
+         }
+      }
+      connection.mUp = true;
+      InfoLog(<< "DTLS handshake done (" << (SSL_is_server(ssl) ? "server" : "client") << " mode), peer=" << it->first
+              << ", " << SSL_get_version(ssl) << " " << SSL_get_cipher_name(ssl));
+   }
+
+   while (!connection.mPending.empty())
+   {
+      const std::unique_ptr<SendData> sendData(std::move(connection.mPending.front()));
+      connection.mPending.pop_front();
+      write(connection, *sendData);
+   }
+   return true;
+}
+
+void
+DtlsTransport::processRxParse(int len, const Tuple& sender)
+{
+   removeExpiredHandshakes();
+
+   // The first byte of a DTLS record is its type
+   const int recordType = static_cast<unsigned char>(mRxBuffer[0]);
+   DtlsConnectionMap::iterator it = mConnections.find(sender);
+   if (it == mConnections.end())
+   {
+      // If we don't have a connection to this peer, then we're a server, and it has to start
+      // with a handshake
+      if (recordType != SSL3_RT_HANDSHAKE)
+      {
+         DebugLog(<< "Dropping a datagram that isn't the start of a DTLS handshake, from " << sender);
+         return;
+      }
+      it = addConnection(sender, true);
+   }
+
+   SSL* ssl = it->second.mSsl;
+   BIO* rbio = SSL_get_rbio(ssl);
+   (void)BIO_reset(rbio);
+   BIO_write(rbio, mRxBuffer.data(), len);
+
+   if (!it->second.mUp && (!handshake(it) || !it->second.mUp))
+   {
+      return;
+   }
+
+   // A datagram can have more than one record
+   while (true)
+   {
+      ERR_clear_error();
+      const int count = SSL_read(ssl, mRxSslBuffer.data(), static_cast<int>(mRxSslBuffer.size()) - 1);
+      if (count <= 0)
+      {
+         const int err = SSL_get_error(ssl, count);
+         if (err == SSL_ERROR_ZERO_RETURN)
+         {
+            DebugLog(<< "DTLS connection closed by " << sender);
+            removeConnection(it);
+         }
+         else if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE)
+         {
+            InfoLog(<< "DTLS read failed, peer=" << sender << ", error=" << err << ": " << getOpenSSLErrors());
+            removeConnection(it);
+         }
+         return;
+      }
+      if (count == 4 && memcmp(mRxSslBuffer.data(), Symbols::CRLFCRLF, 4) == 0)
+      {
+         StackLog(<< "Throwing away incoming keep-alive");
+         ++mRxKeepaliveCnt;
+         continue;
+      }
+      processRxParseSip(mRxSslBuffer.data(), count, sender);
    }
 }
 
 void
-DtlsTransport::buildFdSet(FdSet& fdset)
+DtlsTransport::processTxOne(SendData* data)
 {
-   fdset.setRead(mFd);
-
-   if (mSendData != nullptr || mTxFifo.messageAvailable())
+   resip_assert(data);
+   std::unique_ptr<SendData> sendData(data);
+   if (sendData->command != SendData::NoCommand)
    {
-      fdset.setWrite(mFd);
+      return;  // as in UdpTransport
    }
+   ++mTxMsgCnt;
+   resip_assert(sendData->destination.getPort() != 0);
+
+   removeExpiredHandshakes();
+
+   DtlsConnectionMap::iterator it = mConnections.find(sendData->destination);
+   if (it == mConnections.end())
+   {
+      // If we don't have a connection to this peer, then we're a client
+      it = addConnection(sendData->destination, false);
+   }
+
+   DtlsConnection& connection = it->second;
+   if (!connection.mUp)
+   {
+      // Until the connection is up, SIP retransmissions only help the handshake along
+      bool isRetransmission = false;
+      for (const std::unique_ptr<SendData>& pending : connection.mPending)
+      {
+         isRetransmission = isRetransmission ||
+            (pending->transactionId == sendData->transactionId && pending->data == sendData->data);
+      }
+      if (!isRetransmission)
+      {
+         connection.mPending.push_back(std::move(sendData));
+      }
+      handshake(it);
+      return;
+   }
+   write(connection, *sendData);
 }
 
 void
-DtlsTransport::_cleanupConnectionState(SSL* ssl, struct sockaddr_in peer)
+DtlsTransport::write(DtlsConnection& connection, const SendData& sendData)
 {
-   /*
-    * SSL_free decrements the ref-count for mDummyBio by 1, so
-    * add 1 to the ref-count to make sure it does not get free'd
-    */
-   BIO_up_ref(mDummyBio);
-   SSL_shutdown(ssl);
-   SSL_free(ssl);
-   mDtlsConnections.erase(peer);
-}
+   // The connection may have been opened for another domain with the same address, and there
+   // can only be one to an address. So the certificate has to be for this domain too, if there
+   // is one: not for a response, or when a URI has an IP address.
+   const Data& targetDomain = sendData.destination.getTargetDomain();
+   if (!SSL_is_server(connection.mSsl) && !targetDomain.empty() && !DnsUtil::isIpAddress(targetDomain) &&
+       !isPeerNameValid(connection, targetDomain))
+   {
+      ErrLog(<< "Certificate name mismatch: not using the DTLS connection to " << sendData.destination
+             << ", opened for <" << connection.mTargetDomain << ">, for <" << targetDomain << ">");
+      fail(sendData.transactionId, TransportFailure::CertNameMismatch);
+      ++mTxFailCnt;
+      return;
+   }
 
-void
-DtlsTransport::_mapDebug(const char* where, const char* action, SSL* ssl)
-{
-   fprintf(stderr, "%s: %s\t%p\n", where, action, ssl);
-   fprintf(stderr, "map sizet = %d\n", (unsigned int)mDtlsConnections.size());
-}
+   const char* buffer = sendData.data.data();
+   int expected = (int)sendData.data.size();
 
-void
-DtlsTransport::_printSock(const struct sockaddr_in* sock)
-{
-   fprintf(stderr, "addr = %s\t port = %d\n", DnsUtil::inet_ntop(sock->sin_addr).c_str(),
-      ntohs(sock->sin_port));
+#ifdef USE_SIGCOMP
+   // If message needs to be compressed, compress it here.
+   std::unique_ptr<osc::SigcompMessage> sm;
+   if (mSigcompStack && sendData.sigcompId.size() > 0 && !sendData.isAlreadyEncoded)
+   {
+      sm.reset(mSigcompStack->compressMessage(sendData.data.data(), sendData.data.size(),
+                                              sendData.sigcompId.data(), sendData.sigcompId.size(),
+                                              isReliable()));
+      DebugLog(<< "Compressed message from " << sendData.data.size() << " bytes to "
+               << sm->getDatagramLength() << " bytes");
+      buffer = reinterpret_cast<const char*>(sm->getDatagramMessage());
+      expected = (int)sm->getDatagramLength();
+   }
+#endif
+
+   ERR_clear_error();
+   const int count = SSL_write(connection.mSsl, buffer, expected);
+   if (count != expected)
+   {
+      const int err = SSL_get_error(connection.mSsl, count);
+      InfoLog(<< "DTLS write failed, sending " << expected << " bytes to " << sendData.destination
+              << ", error=" << err << ": " << getOpenSSLErrors());
+      fail(sendData.transactionId);
+      ++mTxFailCnt;
+   }
 }
 
 #endif /* USE_DTLS */
