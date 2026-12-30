@@ -2190,7 +2190,7 @@ Helper::ContentsSecAttrs
 Helper::extractFromPkcs7(const SipMessage& message, 
                          Security& security)
 {
-   SecurityAttributes* attr = new SecurityAttributes;
+   std::unique_ptr<SecurityAttributes> attr(new SecurityAttributes);
    // .dlb. currently flattening SecurityAttributes?
    //attr->setIdentity(message.getIdentity());
    attr->setIdentity(message.header(h_From).uri().getAor());
@@ -2201,16 +2201,15 @@ Helper::extractFromPkcs7(const SipMessage& message,
       Data toAor(message.header(h_To).uri().getAor());
       if (message.isRequest())
       {
-         b = extractFromPkcs7Recurse(b, fromAor, toAor, attr, security);
+         b = extractFromPkcs7Recurse(b, fromAor, toAor, attr.get(), security);
       }
       else // its a response
       {
-         b = extractFromPkcs7Recurse(b, toAor, fromAor, attr, security);
+         b = extractFromPkcs7Recurse(b, toAor, fromAor, attr.get(), security);
       }
    }
    std::unique_ptr<Contents> c(b);
-   std::unique_ptr<SecurityAttributes> a(attr);
-   return ContentsSecAttrs(std::move(c), std::move(a));
+   return ContentsSecAttrs(std::move(c), std::move(attr));
 }
 
 Helper::FailureMessageEffect 
