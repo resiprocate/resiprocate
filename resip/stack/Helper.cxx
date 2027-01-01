@@ -947,6 +947,38 @@ checkDigestResponse(const SipMessage& request,
       return DigestIncomplete;
    }
 
+   // RFC 3261 section 22.4: the digest-uri in the credentials must
+   // be the Request-URI of this request. Without this check a
+   // captured Authorization header can be replayed against a
+   // different target with the same method inside the nonce window.
+   // URI parameters are ignored; a missing port means the default
+   // port for the scheme.
+   const Uri& requestUri = request.header(h_RequestLine).uri();
+   Uri authUri;
+   try
+   {
+      authUri = Uri(auth.param(p_uri));
+   }
+   catch (...)
+   {
+      InfoLog(<< "Unparseable digest uri=" << auth.param(p_uri));
+      return DigestMismatch;
+   }
+   const auto effectivePort = [](const Uri& uri)
+   {
+      return uri.port() != 0 ? uri.port()
+                             : (isEqualNoCase(uri.scheme(), "sips") ? 5061 : 5060);
+   };
+   if (!isEqualNoCase(authUri.scheme(), requestUri.scheme()) ||
+       authUri.user() != requestUri.user() ||
+       !isEqualNoCase(authUri.host(), requestUri.host()) ||
+       effectivePort(authUri) != effectivePort(requestUri))
+   {
+      InfoLog(<< "Digest uri=" << auth.param(p_uri)
+              << " does not match Request-URI=" << requestUri);
+      return DigestMismatch;
+   }
+
    // The client picks the algorithm, and the stored A1 may have no hash for
    // it.  With an empty A1 the expected response would not depend on the
    // password.
