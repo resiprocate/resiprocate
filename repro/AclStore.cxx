@@ -137,7 +137,7 @@ AclStore::addAcl(const resip::Data& tlsPeerNameOrAddress,
                   const short& transport)
 {
    // Input can be in any of these formats
-   // localhost         localhost  (becomes 127.0.0.1/8, ::1/128 and fe80::1/64)
+   // localhost         localhost  (becomes 127.0.0.1/8, ::1/128 and fe80::1/128)
    // bare hostname     server1
    // FQDN              server1.example.com
    // IPv4 address      192.168.1.100
@@ -190,7 +190,7 @@ AclStore::addAcl(const resip::Data& tlsPeerNameOrAddress,
                // add special localhost addresses for v4 and v6 to list and return
                addAcl(Data::Empty, "127.0.0.1", 8, port, resip::V4, transport);
                addAcl(Data::Empty, "::1", 128, port, resip::V6, transport);
-               return addAcl(Data::Empty, "fe80::1", 64, port, resip::V6, transport);
+               return addAcl(Data::Empty, "fe80::1", 128, port, resip::V6, transport);
             }
             else
             {

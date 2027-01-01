@@ -1764,7 +1764,43 @@ Calculated digest == 575a9ecd3a6f1989a978748217b24a25
       cerr << "auth-int over an encoded body passed" << endl;
    }
 
-   cerr << "ALL OK" << endl;
+   // Credentials for one target must not authenticate a request to
+// another target, even with the same method and nonce.
+{
+   Data txt("INVITE sip:cheap@biloxi.com SIP/2.0\r\n"
+            "Via: SIP/2.0/TCP pc33.atlanta.com;branch=z9hG4bKnashds9\r\n"
+            "To: Cheap <sip:cheap@biloxi.com>\r\n"
+            "From: Alice <sip:alice@atlanta.com>;tag=49583\r\n"
+            "Call-ID: asd88asd77a@1.2.3.4\r\n"
+            "CSeq: 1 INVITE\r\n"
+            "Max-Forwards: 70\r\n"
+            "Content-Length: 0\r\n"
+            "\r\n");
+   const Data realm("localhost");
+   const Data username("alice");
+   const Data password("secret");
+   unique_ptr<SipMessage> request(TestSupport::makeMessage(txt));
+   unique_ptr<SipMessage> challenge(Helper::makeProxyChallenge(*request, realm));
+   unsigned int nc = 0;
+   Helper::addAuthorization(*request, *challenge, username, password, "1b2c3d4e", nc);
+   assert(Helper::authenticateRequest(*request, realm, password) == Helper::Authenticated);
+
+   Data replayTxt("INVITE sip:premium@biloxi.com SIP/2.0\r\n"
+                  "Via: SIP/2.0/TCP pc33.atlanta.com;branch=z9hG4bKnashds10\r\n"
+                  "To: Premium <sip:premium@biloxi.com>\r\n"
+                  "From: Alice <sip:alice@atlanta.com>;tag=49583\r\n"
+                  "Call-ID: asd88asd77a@1.2.3.4\r\n"
+                  "CSeq: 2 INVITE\r\n"
+                  "Max-Forwards: 70\r\n"
+                  "Content-Length: 0\r\n"
+                  "\r\n");
+   unique_ptr<SipMessage> replay(TestSupport::makeMessage(replayTxt));
+   replay->header(h_ProxyAuthorizations).push_back(request->header(h_ProxyAuthorizations).front());
+   assert(Helper::authenticateRequest(*replay, realm, password) == Helper::Failed);
+   cerr << "digest uri target binding passed" << endl;
+}
+
+cerr << "ALL OK" << endl;
    return 0;
 }
 
